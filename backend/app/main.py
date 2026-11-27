@@ -14,6 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from app import __version__, routes, tools
 from app.config import Settings, get_settings
 from app.db import Database
+from app.images import Images
 from app.mcp import McpServer
 from app.security import load_or_create_api_key
 from app.service import Documents, Events
@@ -39,7 +40,13 @@ def create_app(settings: Settings | None = None, http: httpx.AsyncClient | None 
     app.state.api_key = load_or_create_api_key(settings)
     app.state.http = http or httpx.AsyncClient(timeout=30)
     app.state.docs = Documents(Database(settings.data_dir / "docs.db"), Events())
-    app.state.mcp = McpServer("Docs", __version__, tools.INSTRUCTIONS, tools.tools(app.state.docs))
+    app.state.images = Images(settings.data_dir / "images")
+    app.state.mcp = McpServer(
+        "Docs",
+        __version__,
+        tools.INSTRUCTIONS,
+        tools.tools(app.state.docs, app.state.images, lambda: app.state.http),
+    )
 
     app.add_middleware(GZipMiddleware, minimum_size=2048)
     app.include_router(routes.public)
@@ -55,6 +62,9 @@ async def _empty_trash_daily(app: FastAPI) -> None:
             gone = app.state.docs.db.purge_older_than(app.state.settings.trash_days * 86400)
             if gone:
                 log.info("Emptied %d document(s) from the trash", gone)
+            unused = app.state.images.prune(app.state.docs.db.image_names())
+            if unused:
+                log.info("Deleted %d image(s) no document uses", unused)
         except Exception:  # noqa: BLE001 - never stop the loop
             log.exception("Emptying the trash failed")
         await asyncio.sleep(86400)

@@ -5,10 +5,16 @@ heading; app.convert turns that into precise edits of the stored HTML. Every cha
 revision by "amy", so the user can see and undo it; only deleting asks first.
 """
 
+import base64
+import binascii
 import time
+from collections.abc import Callable
 
-from app import convert
+import httpx
+
+from app import charts, convert
 from app.db import Conflict
+from app.images import MAX_BYTES, ImageError, Images
 from app.mcp import McpTool, ToolFailed
 from app.service import Documents
 
@@ -17,7 +23,8 @@ INSTRUCTIONS = (
     "list_documents, read them as Markdown with read_document, and change them with the editing "
     "tools: they edit just the part you name, keep the rest as it was, and save every change "
     "as a revision the user can undo. Prefer small edits (edit_document, replace_section, "
-    "add_to_document) over rewriting a whole document."
+    "add_to_document) over rewriting a whole document. Put charts in with add_chart (give the "
+    "numbers; it draws them) and pictures with add_image."
 )
 
 READ_LIMIT = 30_000
@@ -41,7 +48,16 @@ def _who(by: str) -> str:
     return "Amy" if by == "amy" else "the user" if by == "you" else by
 
 
-def tools(docs: Documents) -> list[McpTool]:
+WHERE = {
+    "after_section": {
+        "type": "string",
+        "description": "Put it at the end of the section under this heading (optional)",
+    },
+    "at_start": {"type": "boolean", "description": "Put it at the very start"},
+}
+
+
+def tools(docs: Documents, images: Images, http: Callable[[], httpx.AsyncClient]) -> list[McpTool]:
     def get(args: dict) -> dict:
         ref = str(args.get("document") or "")
         doc = docs.find(ref)
@@ -164,6 +180,66 @@ def tools(docs: Documents) -> list[McpTool]:
         note = "Renamed it." if content is None else "Rewrote it."
         return change(doc, html, note, title)
 
+    def place(doc: dict, src: str, alt: str, caption: str, args: dict, what: str) -> str:
+        alt = " ".join(alt.replace("[", "(").replace("]", ")").split())
+        caption = " ".join(caption.split())
+        md = f"![{alt}]({src})" + (f"\n\n*{caption}*" if caption else "")
+        after = str(args.get("after_section") or "").strip() or None
+        try:
+            html = convert.insert(doc["html"], md, after, bool(args.get("at_start")))
+        except convert.EditError as exc:
+            raise edit_error(exc) from exc
+        return change(doc, html, f"Added {what}.")
+
+    async def add_chart(args: dict) -> str:
+        doc = get(args)
+        title = str(args.get("title") or "").strip()
+        try:
+            png = charts.render(
+                str(args.get("type") or "bar"),
+                args.get("labels") or [],
+                args.get("series") or [],
+                title=title,
+                x_label=str(args.get("x_label") or ""),
+                y_label=str(args.get("y_label") or ""),
+            )
+        except charts.ChartError as exc:
+            raise ToolFailed(str(exc)) from exc
+        src = images.save(png)
+        return place(doc, src, title or "Chart", str(args.get("caption") or ""), args,
+                     f'a {args.get("type") or "bar"} chart')  # fmt: skip
+
+    async def add_image(args: dict) -> str:
+        doc = get(args)
+        url, data64 = str(args.get("url") or "").strip(), str(args.get("data") or "").strip()
+        if bool(url) == bool(data64):
+            raise ToolFailed("Give the image as a url or as base64 data (one of them).")
+        if url:
+            if not url.lower().startswith(("http://", "https://")):
+                raise ToolFailed("The url must start with http:// or https://.")
+            try:
+                async with http().stream("GET", url, timeout=20, follow_redirects=True) as resp:
+                    if resp.status_code >= 400:
+                        raise ToolFailed(f"Couldn't download it (HTTP {resp.status_code}).")
+                    data = b""
+                    async for chunk in resp.aiter_bytes():
+                        data += chunk
+                        if len(data) > MAX_BYTES:
+                            raise ToolFailed("That image is too big (15 MB at most).")
+            except httpx.HTTPError as exc:
+                raise ToolFailed(f"Couldn't download it ({exc.__class__.__name__}).") from exc
+        else:
+            try:
+                data = base64.b64decode(data64.split(",", 1)[-1], validate=True)
+            except (binascii.Error, ValueError) as exc:
+                raise ToolFailed("That isn't valid base64.") from exc
+        try:
+            src = images.save(data)
+        except ImageError as exc:
+            raise ToolFailed(str(exc)) from exc
+        alt = str(args.get("alt") or "").strip() or "Image"
+        return place(doc, src, alt, str(args.get("caption") or ""), args, "an image")
+
     async def delete_document(args: dict) -> str:
         doc = get(args)
         docs.trash(doc["id"])
@@ -243,6 +319,57 @@ def tools(docs: Documents) -> list[McpTool]:
             "express is lost, so prefer the smaller edits when you can.",
             rewrite_document,
             {"document": DOC, "content": MARKDOWN, "title": {"type": "string"}},
+            ["document"],
+        ),
+        McpTool(
+            "add_chart",
+            "Add a chart",
+            "Draw a chart from numbers and put it in a document (as an image, so it also "
+            "exports to Word). Types: bar, horizontal_bar, stacked_bar, line, area, pie, scatter. "
+            'Example: labels ["Q1","Q2","Q3"], series [{"name": "Revenue", "values": [12, 15, '
+            "19]}]. At most 8 series; a pie takes one.",
+            add_chart,
+            {
+                "document": DOC,
+                "type": {"type": "string", "enum": list(charts.KINDS)},
+                "title": {"type": "string"},
+                "labels": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "One per value: categories or dates along the axis",
+                },
+                "series": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "name": {"type": "string"},
+                            "values": {"type": "array", "items": {"type": "number"}},
+                        },
+                        "required": ["values"],
+                    },
+                },
+                "x_label": {"type": "string"},
+                "y_label": {"type": "string"},
+                "caption": {"type": "string", "description": "A line under the chart"},
+                **WHERE,
+            },
+            ["document", "type", "labels", "series"],
+        ),
+        McpTool(
+            "add_image",
+            "Add an image",
+            "Put a picture in a document, from a web address or base64 data (PNG, JPEG, GIF "
+            "or WebP). For charts of numbers, use add_chart instead.",
+            add_image,
+            {
+                "document": DOC,
+                "url": {"type": "string", "description": "http(s) address of the image"},
+                "data": {"type": "string", "description": "Base64 image data"},
+                "alt": {"type": "string", "description": "What the image shows"},
+                "caption": {"type": "string", "description": "A line under the image"},
+                **WHERE,
+            },
             ["document"],
         ),
         McpTool(

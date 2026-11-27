@@ -49,6 +49,12 @@ def to_html(markdown: str) -> str:
         ul["data-type"] = "taskList"
         for li, mark in zip(items, marks, strict=True):
             li["data-type"], li["data-checked"] = "taskItem", "true" if mark else "false"
+    # A paragraph that's only images becomes the images themselves (the editor's image
+    # blocks), so they can be addressed and moved like any other block.
+    for p in soup.find_all("p"):
+        kids = [k for k in p.contents if not _blank(k)]
+        if kids and all(isinstance(k, Tag) and k.name == "img" for k in kids):
+            p.replace_with(*kids)
     return "".join(str(n) for n in soup.contents if not _blank(n)).strip()
 
 

@@ -233,6 +233,18 @@ class Database:
             )
         return cur.rowcount
 
+    def image_names(self) -> set[str]:
+        """Every stored image any document or revision (trash included) points to."""
+        from app.images import names_in
+
+        found: set[str] = set()
+        with self.connect() as db:
+            for table in ("documents", "revisions"):
+                sql = f"SELECT html FROM {table} WHERE html LIKE '%/images/%'"
+                for (html,) in db.execute(sql):
+                    found |= names_in(html)
+        return found
+
     # ---- revisions ----
 
     def revisions(self, doc_id: str) -> list[dict]:

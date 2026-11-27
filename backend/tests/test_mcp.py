@@ -36,7 +36,8 @@ def test_protocol(client, mcp):
     assert note.status_code == 202
     tools = {t["name"]: t for t in mcp.rpc("tools/list").json()["result"]["tools"]}
     assert set(tools) == {"list_documents", "read_document", "create_document", "edit_document",
-                          "replace_section", "add_to_document", "rewrite_document", "delete_document"}  # fmt: skip
+                          "replace_section", "add_to_document", "rewrite_document", "delete_document",
+                          "add_chart", "add_image"}  # fmt: skip
     assert tools["read_document"]["annotations"]["readOnlyHint"] is True
     assert tools["edit_document"]["annotations"]["destructiveHint"] is False
     assert tools["delete_document"]["annotations"]["destructiveHint"] is True

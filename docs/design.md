@@ -27,6 +27,24 @@ blocks it changes.
 Tool errors are written as advice for the model ("That text appears 2 times; include more
 around it"), and tools take a document's id or its title.
 
+## Images and charts (app/images.py, app/charts.py)
+
+Images are files in `/data/images` named by 128 random bits, served at `/images/<name>`
+without the key (an `<img>` can't send a header; the name is the capability) with `nosniff` and
+a `default-src 'none'` CSP. Uploads are decoded with Pillow, so only real PNG, JPEG, GIF and
+WebP are kept (no SVG: it can carry scripts), and big ones are scaled to 2400 px. The
+sanitizer keeps an `<img>` only if its src is one of ours, so documents never load anything
+from elsewhere. Word imports and pasted HTML have their embedded pictures stored the same way.
+A daily sweep deletes images no document or revision points to (after a day's grace).
+
+In the stored HTML an image is its own top-level block (`<img>`, not inside a `<p>`); in
+Markdown it's `![alt](/images/...)`.
+
+`add_chart` draws with matplotlib (Agg) to PNG, so charts look the same in the editor, the
+HTML export and Word. Colors are a validated colorblind-safe categorical order on a white card,
+used in order and never cycled: more than 8 series is refused with advice, and pies fold their
+smallest slices into "Other".
+
 ## Live changes
 
 `service.Events` keeps a queue per open editor (and per document list); every change publishes
@@ -40,5 +58,5 @@ current document: the editor shows "changed while you were editing" with **Use t
 ## Later
 
 - In-editor AI through the AI Platform (rewrite a selection, summarize, continue writing).
-- Images (upload and paste), comments, suggestions mode.
+- Image resizing in the editor, comments, suggestions mode.
 - Real-time co-editing (Yjs) once the suite has more than one user per app.

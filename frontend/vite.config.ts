@@ -13,6 +13,7 @@ export default defineConfig({
       "/api": backend,
       "/health": backend,
       "/mcp": backend,
+      "/images": backend,
     },
   },
 });

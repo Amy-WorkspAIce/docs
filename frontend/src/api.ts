@@ -89,6 +89,12 @@ export class Api {
   revision = (id: string, rev: string) => this.request<Revision & { html: string }>(`/api/documents/${id}/revisions/${rev}`);
   restoreRevision = (id: string, rev: string) =>
     this.request<Doc>(`/api/documents/${id}/revisions/${rev}/restore`, { method: "POST" });
+  /** Store an image; returns the src to put in the document. */
+  uploadImage = (file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    return this.request<{ src: string }>("/api/images", { method: "POST", body: form });
+  };
   importFile = (file: File) => {
     const form = new FormData();
     form.append("file", file);

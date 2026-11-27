@@ -5,21 +5,22 @@ or Google Docs that **Amy can work in**. Ask in chat ("write a project brief", "
 section to my Q3 plan", "what did I decide in the offsite notes?") and Amy finds, reads, writes
 and edits your documents. Every change, yours or Amy's, is kept in the document's history.
 
-## Features (v0.1)
+## Features (v0.2)
 
 - **Editor** (TipTap/ProseMirror): headings, bold/italic/underline/strike, code, highlight,
-  links, bulleted, numbered and check lists, quotes, code blocks, tables, dividers, alignment.
-  Saves as you type.
+  links, bulleted, numbered and check lists, quotes, code blocks, tables, dividers, alignment,
+  **images** (toolbar, paste or drop). Saves as you type.
 - **History**: every version, who made it (you or Amy) and what changed; preview and restore.
 - **Live**: when Amy changes a document you have open, it updates in place. If you were typing
   at the same moment, you choose which version to keep (the other stays in history).
-- **Import** Word (.docx), Markdown, HTML and text; **export** Word, Markdown, HTML, or print
-  to PDF.
+- **Import** Word (.docx, pictures included), Markdown, HTML and text; **export** Word,
+  Markdown, HTML (images embedded), or print to PDF.
 - **Search** titles and text; **trash** keeps deleted documents for 30 days.
 - **Amy's tools (MCP)** at `/mcp`: `list_documents`, `read_document` (Markdown, or one section
   by heading), `create_document`, `edit_document` (find and replace), `replace_section`,
-  `add_to_document`, `rewrite_document`, `delete_document` (asks first). Edits touch only the
-  part they name, so formatting elsewhere survives.
+  `add_to_document`, `add_chart` (bar, line, area, pie, scatter... drawn from numbers),
+  `add_image` (from a URL or base64), `rewrite_document`, `delete_document` (asks first). Edits
+  touch only the part they name, so formatting elsewhere survives.
 
 ## Install
 
@@ -56,6 +57,8 @@ All under `/api`, with `Authorization: Bearer <key>`:
 | POST | `/api/documents/{id}/revisions/{rev}/restore` | Restore a version (as a new one). |
 | GET | `/api/documents/{id}/export?format=md\|html\|docx` | Download. |
 | POST | `/api/import` | Multipart `file`: .docx, .md, .html, .txt. |
+| POST | `/api/images` | Multipart `file` (PNG, JPEG, GIF, WebP): `{src}` to use in a document. |
+| GET | `/images/{name}` | A stored image. No key needed (an `<img>` can't send one): the random name is the key. |
 | GET | `/api/events[?document=id]` | Server-sent events: `{type: created\|changed\|deleted, document, version, by}`. |
 | POST | `/mcp` | MCP (Streamable HTTP, JSON responses). |
 

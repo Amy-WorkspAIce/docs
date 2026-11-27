@@ -179,12 +179,18 @@ button.active { background: var(--magenta-soft); }
 .t-code { font-family: var(--font-mono); font-size: 12px; }
 
 .editor-body { flex: 1; min-height: 0; display: flex; }
-.doc-scroll { flex: 1; min-width: 0; overflow-y: auto; padding: var(--space-6) 16px var(--space-12); }
-.doc-paper { max-width: 800px; margin: 0 auto; background: var(--night-100); border: 1px solid var(--line); padding: var(--space-8) clamp(16px, 6vw, 72px); min-height: 70vh; }
+.doc-scroll { flex: 1; min-width: 0; overflow-y: auto; padding: var(--space-6) 16px var(--space-12); display: flex; flex-direction: column; }
+/* The page fills the window; the editable text fills the page, so a click anywhere on it writes. */
+.doc-paper { flex: 1 0 auto; width: 100%; max-width: 800px; margin: 0 auto; background: var(--night-100); border: 1px solid var(--line); padding: var(--space-8) clamp(16px, 6vw, 72px); min-height: 70vh; display: flex; flex-direction: column; cursor: text; }
+.doc-paper > div { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.doc-paper .doc-body { flex: 1; }
+.doc-paper .doc-body:focus, .doc-paper .doc-body:focus-visible { outline: none; box-shadow: none; }
 .doc-counts { max-width: 800px; margin: var(--space-2) auto 0; text-align: right; }
 
 /* The document itself (editor and history previews). */
-.doc-body { outline: none; font-size: 16px; line-height: 1.65; min-height: 50vh; overflow-wrap: anywhere; }
+.doc-body { outline: none; font-size: 16px; line-height: 1.65; overflow-wrap: anywhere; }
+.doc-body img { display: block; max-width: 100%; height: auto; margin: 1em auto; border-radius: 4px; }
+.doc-body img.ProseMirror-selectednode { outline: 2px solid var(--cyan); outline-offset: 2px; }
 .doc-body.preview { min-height: 0; }
 .doc-body > * + * { margin-top: 0.75em; }
 .doc-body p { margin: 0; }

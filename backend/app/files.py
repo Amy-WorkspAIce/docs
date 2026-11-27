@@ -1,6 +1,7 @@
 """Import and export: Markdown, HTML and Word (.docx). Plus the HTML sanitizer every document
 passes through before it's stored."""
 
+import base64
 import io
 import re
 from html import escape
@@ -8,18 +9,21 @@ from html import escape
 from bs4 import BeautifulSoup, NavigableString, Tag
 from docx import Document as DocxDocument
 from docx.enum.text import WD_ALIGN_PARAGRAPH
-from docx.shared import Pt, RGBColor
+from docx.shared import Inches, Pt, RGBColor
 
 from app import convert
+from app.images import SRC, ImageError, Images
 
 # What documents may contain: the editor's formatting, nothing that runs or loads.
 ALLOWED = {
     "p", "br", "hr", "h1", "h2", "h3", "h4", "h5", "h6", "strong", "b", "em", "i", "u", "s",
     "strike", "del", "code", "pre", "blockquote", "ul", "ol", "li", "a", "table", "thead",
     "tbody", "tr", "th", "td", "colgroup", "col", "mark", "span", "sub", "sup", "label", "div",
+    "img",
 }  # fmt: skip
 ATTRS = {
     "a": {"href", "target", "rel"},
+    "img": {"src", "alt", "title", "width"},
     "li": {"data-type", "data-checked"},
     "ul": {"data-type"},
     "ol": {"start", "data-type"},
@@ -64,7 +68,31 @@ def sanitize(html: str) -> str:
             if not re.match(r"^(https?:|mailto:|#)", href, re.I):
                 del tag["href"]
             tag["rel"] = "noopener noreferrer nofollow"
+        if tag.name == "img":
+            # Only images stored here: nothing that loads from elsewhere.
+            if not SRC.fullmatch(str(tag.get("src") or "").strip()):
+                tag.decompose()
+                continue
+            if tag.get("width") and not re.fullmatch(r"\d{1,4}", str(tag["width"])):
+                del tag["width"]
     return str(soup).strip()
+
+
+def store_data_images(html: str, images: Images) -> str:
+    """Save images embedded as data: URIs (Word imports, pasted HTML) and point to the
+    stored copies, before sanitizing drops them."""
+    if "data:image" not in (html or ""):
+        return html
+    soup = BeautifulSoup(html, "html.parser")
+    for img in soup.find_all("img"):
+        m = re.match(r"^data:image/[\w.+-]+;base64,(.*)$", str(img.get("src") or ""), re.S)
+        if not m:
+            continue
+        try:
+            img["src"] = images.save(base64.b64decode(m[1]))
+        except (ImageError, ValueError):
+            img.decompose()
+    return str(soup)
 
 
 # ---- import ----
@@ -72,7 +100,7 @@ def sanitize(html: str) -> str:
 IMPORTABLE = (".md", ".markdown", ".txt", ".html", ".htm", ".docx")
 
 
-def import_file(name: str, data: bytes) -> tuple[str, str]:
+def import_file(name: str, data: bytes, images: Images | None = None) -> tuple[str, str]:
     """(title, html) from an uploaded file. Raises ValueError for what can't be read."""
     lower = name.lower()
     title = re.sub(r"\.[^.]+$", "", name).strip() or "Imported"
@@ -83,7 +111,8 @@ def import_file(name: str, data: bytes) -> tuple[str, str]:
             result = mammoth.convert_to_html(io.BytesIO(data))
         except Exception as exc:  # noqa: BLE001 - any parse failure means "not a Word file"
             raise ValueError("That doesn't look like a Word document.") from exc
-        return title, sanitize(result.value)
+        html = store_data_images(result.value, images) if images else result.value
+        return title, sanitize(html)
     try:
         text = data.decode("utf-8-sig")
     except UnicodeDecodeError:
@@ -93,7 +122,8 @@ def import_file(name: str, data: bytes) -> tuple[str, str]:
         if soup.title and soup.title.string:
             title = soup.title.string.strip() or title
         body = soup.body or soup
-        return title, sanitize("".join(str(c) for c in body.contents))
+        html = "".join(str(c) for c in body.contents)
+        return title, sanitize(store_data_images(html, images) if images else html)
     if lower.endswith(".txt"):
         paras = [p for p in re.split(r"\n\s*\n", text) if p.strip()]
         return title, "".join(f"<p>{escape(p.strip()).replace(chr(10), '<br>')}</p>" for p in paras)
@@ -105,7 +135,23 @@ def import_file(name: str, data: bytes) -> tuple[str, str]:
 # ---- export ----
 
 
-def export_html(title: str, html: str) -> str:
+def _inline_images(html: str, images: Images | None) -> str:
+    """Images as data: URIs, so an exported page works on its own."""
+    if images is None:
+        return html
+
+    def embed(m: re.Match) -> str:
+        found = images.read_src(m[1])
+        if found is None:
+            return m[0]
+        data, mime = found
+        return f'src="data:{mime};base64,{base64.b64encode(data).decode()}"'
+
+    return re.sub(r'src="(/images/[^"]+)"', embed, html)
+
+
+def export_html(title: str, html: str, images: Images | None = None) -> str:
+    html = _inline_images(html, images)
     return (
         '<!doctype html>\n<html lang="en"><head><meta charset="utf-8">'
         f"<title>{escape(title)}</title>"
@@ -114,7 +160,8 @@ def export_html(title: str, html: str) -> str:
         "padding:0 16px;color:#1a1a1a}table{border-collapse:collapse}td,th{border:1px solid "
         "#ccc;padding:4px 8px}pre{background:#f4f4f4;padding:8px;overflow:auto}"
         "blockquote{border-left:3px solid #ccc;margin-left:0;padding-left:12px;color:#555}"
-        'ul[data-type="taskList"]{list-style:none;padding-left:0}</style></head><body>'
+        'ul[data-type="taskList"]{list-style:none;padding-left:0}img{max-width:100%}'
+        "</style></head><body>"
         f"<h1>{escape(title)}</h1>\n{html}\n</body></html>\n"
     )
 
@@ -130,9 +177,11 @@ ALIGN = {
 }
 
 
-def export_docx(title: str, html: str) -> bytes:
+def export_docx(title: str, html: str, images: Images | None = None) -> bytes:
     """A Word document: headings, paragraphs with bold/italic/underline/strike/code/links,
-    lists (nested), task lists, quotes, code blocks, tables and alignment."""
+    lists (nested), task lists, quotes, code blocks, tables, images and alignment."""
+    global _images
+    _images = images
     doc = DocxDocument()
     doc.core_properties.title = title
     doc.add_heading(title, level=0)
@@ -184,6 +233,10 @@ def _block(doc, node, list_level: int = 0) -> None:
         _table(doc, node)
     elif name == "hr":
         doc.add_paragraph("―" * 20).alignment = WD_ALIGN_PARAGRAPH.CENTER
+    elif name == "img":
+        p = doc.add_paragraph()
+        p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        _picture(p, node)
     else:
         for child in node.children:
             _block(doc, child, list_level)
@@ -253,6 +306,9 @@ def _inline(paragraph, node, fmt: dict) -> None:
     if name == "br":
         paragraph.add_run().add_break()
         return
+    if name == "img":
+        _picture(paragraph, node)
+        return
     fmt = dict(fmt)
     if name in ("strong", "b"):
         fmt["bold"] = True
@@ -272,3 +328,24 @@ def _inline(paragraph, node, fmt: dict) -> None:
         _inline(paragraph, child, fmt)
     if name == "a" and node.get("href") and node.get_text().strip() != node["href"]:
         paragraph.add_run(f" ({node['href']})")
+
+
+_images: Images | None = None  # set for the duration of one export_docx call
+
+
+def _picture(paragraph, node: Tag) -> None:
+    found = _images.read_src(str(node.get("src") or "")) if _images else None
+    if found is None or found[1] == "image/webp":  # Word can't show WebP
+        if node.get("alt"):
+            paragraph.add_run(f"[{node['alt']}]").italic = True
+        return
+    try:
+        from PIL import Image
+
+        px = int(node["width"]) if str(node.get("width") or "").isdigit() else None
+        if px is None:
+            with Image.open(io.BytesIO(found[0])) as img:
+                px = img.size[0] // 2 if img.info.get("dpi", (72,))[0] >= 144 else img.size[0]
+        paragraph.add_run().add_picture(io.BytesIO(found[0]), width=Inches(min(6.0, px / 96)))
+    except Exception:  # noqa: BLE001 - a picture Word's library can't place: keep its text
+        paragraph.add_run(f"[{node.get('alt') or 'image'}]").italic = True

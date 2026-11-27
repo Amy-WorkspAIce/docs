@@ -6,11 +6,12 @@ import re
 from typing import Literal
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
-from fastapi.responses import JSONResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
 from app import __version__, convert, files
 from app.db import Conflict
+from app.images import TYPES, ImageError, Images
 from app.security import require_api_key
 from app.service import ALL, Documents
 
@@ -24,6 +25,10 @@ MAX_UPLOAD = 20_000_000
 
 def _docs(request: Request) -> Documents:
     return request.app.state.docs
+
+
+def _images(request: Request) -> Images:
+    return request.app.state.images
 
 
 def _full(doc: dict) -> dict:
@@ -173,9 +178,9 @@ async def export_document(
     if format == "md":
         body: bytes = files.export_markdown(title, html).encode()
     elif format == "html":
-        body = files.export_html(title, html).encode()
+        body = files.export_html(title, html, _images(request)).encode()
     else:
-        body = files.export_docx(title, html)
+        body = files.export_docx(title, html, _images(request))
     media, ext = EXPORTS[format]
     name = re.sub(r"[^\w\- ]+", "", title).strip()[:80] or "document"
     return Response(
@@ -191,11 +196,40 @@ async def import_document(request: Request, file: UploadFile = File(...)) -> dic
     if len(data) > MAX_UPLOAD:
         raise HTTPException(413, "That file is too big (20 MB at most).")
     try:
-        title, html = files.import_file(file.filename or "Imported", data)
+        title, html = files.import_file(file.filename or "Imported", data, _images(request))
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     return _full(
         _docs(request).create(title, html, author="import", note=f"Imported {file.filename}")
+    )
+
+
+# ---- images ----
+
+
+@router.post("/images", status_code=201)
+async def upload_image(request: Request, file: UploadFile = File(...)) -> dict:  # noqa: B008
+    data = await file.read(MAX_UPLOAD + 1)
+    try:
+        return {"src": _images(request).save(data)}
+    except ImageError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@public.get("/images/{name}")
+async def image(request: Request, name: str) -> FileResponse:
+    """Images load without the key (an <img> can't send it): the random name is the key."""
+    path = _images(request).path(name)
+    if path is None:
+        raise HTTPException(404, "No such image")
+    return FileResponse(
+        path,
+        media_type=TYPES[path.suffix[1:]],
+        headers={
+            "Cache-Control": "private, max-age=31536000, immutable",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "default-src 'none'",
+        },
     )
 
 

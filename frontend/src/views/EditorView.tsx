@@ -1,4 +1,5 @@
 import { Highlight } from "@tiptap/extension-highlight";
+import { Image } from "@tiptap/extension-image";
 import { TaskItem, TaskList } from "@tiptap/extension-list";
 import { TableKit } from "@tiptap/extension-table";
 import { TextAlign } from "@tiptap/extension-text-align";
@@ -27,7 +28,11 @@ const EXTENSIONS = [
   TaskItem.configure({ nested: true }),
   TableKit.configure({ table: { resizable: true } }),
   CharacterCount,
+  Image.configure({ inline: false, allowBase64: false }),
 ];
+
+const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+const imagesIn = (files: FileList | null | undefined) => Array.from(files ?? []).filter((f) => IMAGE_TYPES.includes(f.type));
 
 /**
  * One document: title, toolbar and editor. Saves as you type. When Amy (or another tab)
@@ -49,12 +54,30 @@ export function EditorView({ api, id, onError, go }: Props) {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const saving = useRef<Promise<void> | null>(null);
   const titleRef = useRef("");
+  const insertImages = useRef<(files: File[], at?: number) => Promise<void>>(async () => {});
 
   const editor = useEditor({
     extensions: EXTENSIONS,
     content: "",
     editable: false,
-    editorProps: { attributes: { class: "doc-body", spellcheck: "true" } },
+    editorProps: {
+      attributes: { class: "doc-body", spellcheck: "true" },
+      // Pasted and dropped pictures are uploaded, then placed where they landed.
+      handlePaste: (_view, event) => {
+        const found = imagesIn(event.clipboardData?.files);
+        if (!found.length) return false;
+        void insertImages.current(found);
+        return true;
+      },
+      handleDrop: (view, event) => {
+        const found = imagesIn(event.dataTransfer?.files);
+        if (!found.length) return false;
+        event.preventDefault();
+        const at = view.posAtCoords({ left: event.clientX, top: event.clientY })?.pos;
+        void insertImages.current(found, at);
+        return true;
+      },
+    },
     onUpdate: () => changed(),
   });
 
@@ -192,6 +215,24 @@ export function EditorView({ api, id, onError, go }: Props) {
     await save(true);
   }
 
+  insertImages.current = async (files, at) => {
+    if (!editor) return;
+    setNotice(files.length > 1 ? `Uploading ${files.length} images…` : "Uploading image…");
+    try {
+      for (const file of files) {
+        const { src } = await api.uploadImage(file);
+        const alt = file.name.replace(/\.[^.]+$/, "");
+        const chain = editor.chain().focus();
+        (at === undefined ? chain : chain.setTextSelection(at)).setImage({ src, alt }).run();
+        at = undefined;
+      }
+      setNotice("");
+    } catch (e) {
+      setNotice("");
+      onError(e);
+    }
+  };
+
   if (!doc || !editor) return <div className="page muted">Loading…</div>;
 
   return (
@@ -240,10 +281,19 @@ export function EditorView({ api, id, onError, go }: Props) {
         </div>
       )}
       {notice && <div className="banner-row info-row">{notice}</div>}
-      <Toolbar editor={editor} />
+      <Toolbar editor={editor} onImages={(f) => void insertImages.current(f)} />
       <div className="editor-body">
         <div className="doc-scroll">
-          <article className="doc-paper">
+          <article
+            className="doc-paper"
+            onMouseDown={(e) => {
+              // Clicks in the page's margins or below the text go to the end of the text.
+              if (e.target === e.currentTarget) {
+                e.preventDefault();
+                editor.commands.focus("end");
+              }
+            }}
+          >
             <EditorContent editor={editor} />
           </article>
           <Counts editor={editor} />
@@ -275,7 +325,8 @@ function Counts({ editor }: { editor: Editor }) {
 
 type Tool = { icon?: IconName; text?: string; label: string; active?: boolean; disabled?: boolean; run: () => void; cls?: string };
 
-function Toolbar({ editor }: { editor: Editor }) {
+function Toolbar({ editor, onImages }: { editor: Editor; onImages: (files: File[]) => void }) {
+  const picker = useRef<HTMLInputElement>(null);
   const s = useEditorState({
     editor,
     selector: ({ editor: e }) => ({
@@ -349,7 +400,10 @@ function Toolbar({ editor }: { editor: Editor }) {
       { icon: "alignCenter", label: "Center", active: s.center, run: () => chain().setTextAlign("center").run() },
       { icon: "alignRight", label: "Align right", active: s.right, run: () => chain().setTextAlign("right").run() },
     ],
-    [{ icon: "table", label: "Insert table", active: s.table, run: () => chain().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() }],
+    [
+      { icon: "table", label: "Insert table", active: s.table, run: () => chain().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() },
+      { icon: "image", label: "Insert image (or paste or drop one)", run: () => picker.current?.click() },
+    ],
   ];
 
   useEffect(() => {
@@ -365,6 +419,17 @@ function Toolbar({ editor }: { editor: Editor }) {
 
   return (
     <div className="toolbar" role="toolbar" aria-label="Formatting">
+      <input
+        ref={picker}
+        type="file"
+        accept={IMAGE_TYPES.join(",")}
+        multiple
+        hidden
+        onChange={(e) => {
+          onImages(imagesIn(e.target.files));
+          e.target.value = "";
+        }}
+      />
       <select value={s.block} onChange={(e) => setBlock(e.target.value)} aria-label="Text style">
         <option value="p">Text</option>
         <option value="h1">Heading 1</option>
