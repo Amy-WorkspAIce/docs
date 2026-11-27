@@ -1,0 +1,21 @@
+# Notes for AI coding assistants
+
+**Docs** is an Amy-WorkspAIce app: documents that Amy can read and edit (ADR-0011 in the
+strategy repo). Read `docs/design.md` first.
+
+- Same stack as the other suite apps: Python/FastAPI backend, React/Vite/TS frontend (TipTap
+  editor), SQLite in `/data`, one container, port 8500.
+- Amy reaches Docs through MCP at `/mcp` (`app/mcp.py` is a small server of our own, not the
+  SDK; `app/tools.py` holds the tools). The hub registers it with the AI Platform because
+  `amy-app.json` has `"mcp": "/mcp"`. Tools speak Markdown; `app/convert.py` edits the stored
+  HTML block by block so untouched formatting survives. Keep tool results short and errors
+  written as advice to the model.
+- Any AI inside the editor goes through the AI Platform's API at `AMY_AI_URL` with `AMY_AI_KEY`
+  (optional). Never load models here.
+- Everything stored passes `files.sanitize`. Every change is a revision; edits by Amy run
+  without approval for that reason, deleting asks first (`destructive=True`).
+- Brand: follow https://github.com/Amy-WorkspAIce/brand (tokens, fonts and logos are vendored
+  in `frontend/src/brand` and `frontend/public/brand`). Name: `Amy-WorkspAIce`.
+- Checks: `ruff check . && ruff format --check . && pytest` in `backend/`; `npm run build` in
+  `frontend/`.
+- This repo is private; its license is not decided yet. Don't add a LICENSE file.

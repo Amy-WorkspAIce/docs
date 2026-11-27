@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "id": "docs",
+  "name": "Docs",
+  "description": "Documents, like Word or Google Docs, that Amy can read, write and edit from chat. Every change is saved in the document's history.",
+  "icon": "https://raw.githubusercontent.com/Amy-WorkspAIce/brand/main/logos/amy-workspaice-app-icon-512.png",
+  "image": "ghcr.io/amy-workspaice/docs",
+  "port": 8500,
+  "health": "/health",
+  "data": "/data",
+  "key_env": "AMY_API_KEY",
+  "mcp": "/mcp",
+  "requires": {
+    "ai": {
+      "url_env": "AMY_AI_URL",
+      "key_env": "AMY_AI_KEY",
+      "optional": true
+    }
+  },
+  "available": true
+}

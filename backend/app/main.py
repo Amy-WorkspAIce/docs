@@ -1,0 +1,91 @@
+"""Application entrypoint: ``uvicorn app.main:create_app --factory``."""
+
+import asyncio
+import contextlib
+import logging
+from contextlib import asynccontextmanager
+
+import httpx
+from fastapi import FastAPI
+from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+
+from app import __version__, routes, tools
+from app.config import Settings, get_settings
+from app.db import Database
+from app.mcp import McpServer
+from app.security import load_or_create_api_key
+from app.service import Documents, Events
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+log = logging.getLogger(__name__)
+
+
+def create_app(settings: Settings | None = None, http: httpx.AsyncClient | None = None) -> FastAPI:
+    settings = settings or get_settings()
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        sweeper = asyncio.create_task(_empty_trash_daily(app))
+        yield
+        sweeper.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await sweeper
+        await app.state.http.aclose()
+
+    app = FastAPI(title="Docs", version=__version__, lifespan=lifespan)
+    app.state.settings = settings
+    app.state.api_key = load_or_create_api_key(settings)
+    app.state.http = http or httpx.AsyncClient(timeout=30)
+    app.state.docs = Documents(Database(settings.data_dir / "docs.db"), Events())
+    app.state.mcp = McpServer("Docs", __version__, tools.INSTRUCTIONS, tools.tools(app.state.docs))
+
+    app.add_middleware(GZipMiddleware, minimum_size=2048)
+    app.include_router(routes.public)
+    app.include_router(routes.router)
+    app.include_router(routes.mcp)
+    _mount_frontend(app, settings)
+    return app
+
+
+async def _empty_trash_daily(app: FastAPI) -> None:
+    while True:
+        try:
+            gone = app.state.docs.db.purge_older_than(app.state.settings.trash_days * 86400)
+            if gone:
+                log.info("Emptied %d document(s) from the trash", gone)
+        except Exception:  # noqa: BLE001 - never stop the loop
+            log.exception("Emptying the trash failed")
+        await asyncio.sleep(86400)
+
+
+def _mount_frontend(app: FastAPI, settings: Settings) -> None:
+    """Serve the built React app, falling back to index.html for client-side routes."""
+    static = settings.static_dir
+    index = static / "index.html"
+    if not index.exists():
+        return
+
+    if (static / "assets").is_dir():
+        app.mount("/assets", ImmutableStaticFiles(directory=static / "assets"), name="assets")
+
+    @app.get("/{path:path}", include_in_schema=False)
+    async def spa(path: str) -> FileResponse:
+        candidate = (static / path).resolve()
+        if path and candidate.is_file() and candidate.is_relative_to(static.resolve()):
+            return FileResponse(candidate, headers=NO_CACHE)
+        return FileResponse(index, headers=NO_CACHE)
+
+
+NO_CACHE = {"Cache-Control": "no-cache"}
+
+
+class ImmutableStaticFiles(StaticFiles):
+    """Vite bundles have content hashes in their names, so they can be cached forever."""
+
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        if response.status_code == 200:
+            response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        return response
