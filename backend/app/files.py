@@ -11,7 +11,7 @@ from docx import Document as DocxDocument
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.shared import Inches, Pt, RGBColor
 
-from app import convert
+from app import convert, suggest
 from app.images import SRC, ImageError, Images
 
 # What documents may contain: the editor's formatting, nothing that runs or loads.
@@ -19,11 +19,13 @@ ALLOWED = {
     "p", "br", "hr", "h1", "h2", "h3", "h4", "h5", "h6", "strong", "b", "em", "i", "u", "s",
     "strike", "del", "code", "pre", "blockquote", "ul", "ol", "li", "a", "table", "thead",
     "tbody", "tr", "th", "td", "colgroup", "col", "mark", "span", "sub", "sup", "label", "div",
-    "img",
+    "img", "ins",
 }  # fmt: skip
 ATTRS = {
     "a": {"href", "target", "rel"},
-    "img": {"src", "alt", "title", "width"},
+    "img": {"src", "alt", "title", "width", "height", "data-align"},
+    "ins": {"data-suggestion", "data-by"},
+    "del": {"data-suggestion", "data-by"},
     "li": {"data-type", "data-checked"},
     "ul": {"data-type"},
     "ol": {"start", "data-type"},
@@ -31,7 +33,7 @@ ATTRS = {
     "th": {"colspan", "rowspan", "colwidth"},
     "col": {"style"},
     "mark": {"data-color", "style"},
-    "span": {"style"},
+    "span": {"style", "data-comment"},
     "code": {"class"},
     "pre": {"class"},
 }
@@ -73,8 +75,18 @@ def sanitize(html: str) -> str:
             if not SRC.fullmatch(str(tag.get("src") or "").strip()):
                 tag.decompose()
                 continue
-            if tag.get("width") and not re.fullmatch(r"\d{1,4}", str(tag["width"])):
-                del tag["width"]
+            for dim in ("width", "height"):
+                if tag.get(dim) and not re.fullmatch(r"\d{1,4}", str(tag[dim])):
+                    del tag[dim]
+            if tag.get("data-align") not in (None, "left", "center", "right"):
+                del tag["data-align"]
+        for attr in ("data-suggestion", "data-comment"):
+            if tag.get(attr) is not None and not re.fullmatch(r"[\w-]{1,40}", str(tag[attr])):
+                del tag[attr]
+        if tag.get("data-by") is not None and not re.fullmatch(
+            r"[\w .-]{1,40}", str(tag["data-by"])
+        ):
+            del tag["data-by"]
     return str(soup).strip()
 
 
@@ -151,7 +163,7 @@ def _inline_images(html: str, images: Images | None) -> str:
 
 
 def export_html(title: str, html: str, images: Images | None = None) -> str:
-    html = _inline_images(html, images)
+    html = _inline_images(suggest.accepted(html), images)
     return (
         '<!doctype html>\n<html lang="en"><head><meta charset="utf-8">'
         f"<title>{escape(title)}</title>"
@@ -167,7 +179,7 @@ def export_html(title: str, html: str, images: Images | None = None) -> str:
 
 
 def export_markdown(title: str, html: str) -> str:
-    return f"# {title}\n\n{convert.to_markdown(html)}\n"
+    return f"# {title}\n\n{convert.to_markdown(suggest.accepted(html))}\n"
 
 
 ALIGN = {
@@ -182,6 +194,7 @@ def export_docx(title: str, html: str, images: Images | None = None) -> bytes:
     lists (nested), task lists, quotes, code blocks, tables, images and alignment."""
     global _images
     _images = images
+    html = suggest.accepted(html)  # exports show pending suggestions as accepted
     doc = DocxDocument()
     doc.core_properties.title = title
     doc.add_heading(title, level=0)

@@ -5,22 +5,37 @@ or Google Docs that **Amy can work in**. Ask in chat ("write a project brief", "
 section to my Q3 plan", "what did I decide in the offsite notes?") and Amy finds, reads, writes
 and edits your documents. Every change, yours or Amy's, is kept in the document's history.
 
-## Features (v0.2)
+## Features (v0.3)
 
 - **Editor** (TipTap/ProseMirror): headings, bold/italic/underline/strike, code, highlight,
   links, bulleted, numbered and check lists, quotes, code blocks, tables, dividers, alignment,
-  **images** (toolbar, paste or drop). Saves as you type.
+  **images** (toolbar, paste or drop; resize by dragging a corner or 25/50/75/100%; align
+  left, center or right). Saves as you type.
+- **Edit together, live**: everyone with the document open sees each other's changes and
+  cursors (with names) as they type. Set your name in Settings.
+- **Writing help** (through the AI Platform): select text and pick Improve, Fix spelling &
+  grammar, Shorter, Longer, Summarize, a tone, Translate, or say what to do; or Continue
+  writing at the cursor. The result streams in; replace the selection or insert it below.
+- **Comments** on any passage: threads with replies, resolve and reopen. Amy can comment
+  and reply too.
+- **Suggesting mode** (track changes): your edits show as insertions and strike-throughs
+  for others to accept or reject, one by one or all at once. Amy can suggest instead of
+  editing.
 - **History**: every version, who made it (you or Amy) and what changed; preview and restore.
 - **Live**: when Amy changes a document you have open, it updates in place. If you were typing
   at the same moment, you choose which version to keep (the other stays in history).
 - **Import** Word (.docx, pictures included), Markdown, HTML and text; **export** Word,
-  Markdown, HTML (images embedded), or print to PDF.
+  Markdown, HTML (images embedded), or print to PDF. Exports show pending suggestions as
+  accepted (and leave comments out).
 - **Search** titles and text; **trash** keeps deleted documents for 30 days.
 - **Amy's tools (MCP)** at `/mcp`: `list_documents`, `read_document` (Markdown, or one section
   by heading), `create_document`, `edit_document` (find and replace), `replace_section`,
   `add_to_document`, `add_chart` (bar, line, area, pie, scatter... drawn from numbers),
-  `add_image` (from a URL or base64), `rewrite_document`, `delete_document` (asks first). Edits
-  touch only the part they name, so formatting elsewhere survives.
+  `add_image` (from a URL or base64), `rewrite_document`, `delete_document` (asks first);
+  `list_comments`, `add_comment`, `reply_comment`, `resolve_comment`; `list_suggestions`,
+  `accept_suggestions`, `reject_suggestions`. The edit tools take `as_suggestion` to propose
+  a change as tracked changes instead of making it. Edits touch only the part they name, so
+  formatting elsewhere survives. Amy reads documents with suggestions accepted.
 
 ## Install
 
@@ -42,7 +57,7 @@ Then connect it in the AI Platform: *Settings → Connected apps → Add*, URL
 | `AMY_API_KEY` | generated into `/data/secrets/api_key` | Key for the web UI, API and MCP. |
 | `AMY_DATA_DIR` | `/data` | SQLite database and secrets. |
 | `AMY_TRASH_DAYS` | `30` | Days deleted documents are kept. |
-| `AMY_AI_URL`, `AMY_AI_KEY` | | The AI Platform, for in-editor AI (coming). |
+| `AMY_AI_URL`, `AMY_AI_KEY` | | The AI Platform, for writing help in the editor (the hub sets these). |
 
 ## API
 
@@ -59,7 +74,17 @@ All under `/api`, with `Authorization: Bearer <key>`:
 | POST | `/api/import` | Multipart `file`: .docx, .md, .html, .txt. |
 | POST | `/api/images` | Multipart `file` (PNG, JPEG, GIF, WebP): `{src}` to use in a document. |
 | GET | `/images/{name}` | A stored image. No key needed (an `<img>` can't send one): the random name is the key. |
-| GET | `/api/events[?document=id]` | Server-sent events: `{type: created\|changed\|deleted, document, version, by}`. |
+| GET/POST | `/api/documents/{id}/comments` | Threads (with the text each is on), or add a comment (`{body, quote?}` starts a thread, `{body, thread}` replies). |
+| PATCH | `/api/documents/{id}/comments/{thread}` | `{resolved}`. |
+| DELETE | `/api/documents/{id}/comments/{comment}` | A reply, or the whole thread by its first comment. |
+| GET | `/api/documents/{id}/suggestions` | Pending suggestions: `{id, by, inserted, deleted}`. |
+| POST | `/api/documents/{id}/suggestions/accept\|reject` | `{ids?}` (all if left out). |
+| GET/PUT | `/api/settings` | `{ai, ai_model}`: the model for writing help (empty: the first chat model). |
+| GET | `/api/ai/models` | The AI Platform's chat models. |
+| POST | `/api/ai/write` | `{action, html\|text, instruction?, language?, title?}`: server-sent events `{text}`... `{done}` or `{error}`. |
+| POST | `/api/convert/html`, `/api/convert/markdown` | Markdown to editor HTML and back. |
+| WS | `/api/collab/{id}` | Live editing (first message `{type: auth, key, name, color}`; see `app/collab.py`). |
+| GET | `/api/events[?document=id]` | Server-sent events: `{type: created\|changed\|deleted\|comments, document, version, by, client}`. |
 | POST | `/mcp` | MCP (Streamable HTTP, JSON responses). |
 
 ## Develop

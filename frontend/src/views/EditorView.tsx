@@ -1,68 +1,152 @@
+import { getHTMLFromFragment } from "@tiptap/core";
+import { Collaboration } from "@tiptap/extension-collaboration";
+import { CollaborationCaret } from "@tiptap/extension-collaboration-caret";
 import { Highlight } from "@tiptap/extension-highlight";
-import { Image } from "@tiptap/extension-image";
 import { TaskItem, TaskList } from "@tiptap/extension-list";
 import { TableKit } from "@tiptap/extension-table";
 import { TextAlign } from "@tiptap/extension-text-align";
 import { CharacterCount, Placeholder } from "@tiptap/extensions";
 import { EditorContent, useEditor, useEditorState, type Editor } from "@tiptap/react";
 import { StarterKit } from "@tiptap/starter-kit";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Route } from "../App";
-import { ConflictError, ago, whoDid, type Api, type Doc } from "../api";
+import { ConflictError, ago, getApiKey, getPref, setPref, whoDid, type Api, type Doc, type Thread, type WriteAction } from "../api";
+import { CollabProvider, colorFor, type Welcome } from "../collab";
 import { follow } from "../events";
-import { Icon, type IconName } from "../icons";
+import { CommentMark, ResizableImage, SuggestDelete, SuggestInsert, Suggesting, listSuggestions, threadsAt } from "../extensions";
+import { Icon } from "../icons";
+import { AiPanel, CommentsPanel, SuggestionsPanel, type AiJob, type Draft } from "./Panels";
 import { Revisions } from "./Revisions";
+import { ExportMenu, Toolbar, imagesIn } from "./Toolbar";
 
 type Props = { api: Api; id: string; onError: (e: unknown) => void; go: (r: Route, replace?: boolean) => void };
-
+type Session = { mode: "collab"; provider: CollabProvider; welcome: Welcome } | { mode: "classic" };
 type Status = "saved" | "unsaved" | "saving" | "offline";
+type Panel = "history" | "comments" | "suggestions" | null;
 
 const SAVE_DELAY = 800;
+const AI_LABELS: Record<WriteAction, string> = {
+  improve: "Improved",
+  fix: "Spelling & grammar fixed",
+  shorter: "Shorter",
+  longer: "Longer",
+  summarize: "Summary",
+  professional: "Professional tone",
+  friendly: "Friendly tone",
+  translate: "Translation",
+  custom: "Done as asked",
+  continue: "Continued",
+};
 
-const EXTENSIONS = [
-  StarterKit.configure({ link: { openOnClick: false, autolink: true, defaultProtocol: "https" } }),
-  Placeholder.configure({ placeholder: "Start writing, or ask Amy to draft it…" }),
-  TextAlign.configure({ types: ["heading", "paragraph"] }),
-  Highlight.configure({ multicolor: false }),
-  TaskList,
-  TaskItem.configure({ nested: true }),
-  TableKit.configure({ table: { resizable: true } }),
-  CharacterCount,
-  Image.configure({ inline: false, allowBase64: false }),
-];
-
-const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
-const imagesIn = (files: FileList | null | undefined) => Array.from(files ?? []).filter((f) => IMAGE_TYPES.includes(f.type));
+/** The name others see next to your cursor when editing together. */
+export function myName(): string {
+  let name = getPref("name");
+  if (!name) {
+    name = `Guest ${Math.floor(100 + Math.random() * 900)}`;
+    setPref("name", name);
+  }
+  return name;
+}
 
 /**
- * One document: title, toolbar and editor. Saves as you type. When Amy (or another tab)
- * changes the document it reloads, or asks which version to keep if you have unsaved edits.
+ * One document. Live co-editing when the server's WebSocket is reachable (everyone editing the
+ * document sees each other's changes and cursors); otherwise it saves with version checks and
+ * asks what to keep when someone else changed the document meanwhile.
  */
-export function EditorView({ api, id, onError, go }: Props) {
+export function EditorView(props: Props) {
+  const [session, setSession] = useState<Session | null>(null);
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    const name = myName();
+    const provider = new CollabProvider(props.id, getApiKey(), { name, color: colorFor(name) });
+    provider
+      .connect()
+      .then((welcome) => {
+        if (cancelled) provider.destroy();
+        else setSession({ mode: "collab", provider, welcome });
+      })
+      .catch(() => {
+        provider.destroy();
+        if (!cancelled) setSession({ mode: "classic" });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [props.id, attempt]);
+
+  if (!session) return <div className="page muted">Loading…</div>;
+  return (
+    <DocEditor
+      key={attempt}
+      {...props}
+      session={session}
+      onReconnect={() => {
+        setSession(null);
+        setAttempt((a) => a + 1);
+      }}
+    />
+  );
+}
+
+function DocEditor({ api, id, onError, go, session, onReconnect }: Props & { session: Session; onReconnect: () => void }) {
+  const provider = session.mode === "collab" ? session.provider : null;
   const [doc, setDoc] = useState<Doc | null>(null);
+  const [ready, setReady] = useState(false);
   const [title, setTitle] = useState("");
   const [status, setStatus] = useState<Status>("saved");
   const [conflict, setConflict] = useState<Doc | null>(null);
   const [notice, setNotice] = useState("");
   const [deleted, setDeleted] = useState(false);
-  const [panel, setPanel] = useState(false);
+  const [panel, setPanel] = useState<Panel>(null);
+  const [threads, setThreads] = useState<Thread[]>([]);
+  const [activeThread, setActiveThread] = useState<string | null>(null);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [suggesting, setSuggesting] = useState(false);
+  const [aiReady, setAiReady] = useState<boolean | null>(null);
+  const [job, setJob] = useState<AiJob | null>(null);
+  const [people, setPeople] = useState<{ name: string; color: string }[]>([]);
 
-  // What the server has: its version, and whether the editor holds changes it doesn't.
   const version = useRef(0);
   const dirty = useRef(false);
-  const edits = useRef(0); // bumps on every local change, to tell if typing happened mid-save
+  const titleDirty = useRef(false);
+  const edits = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const saving = useRef<Promise<void> | null>(null);
   const titleRef = useRef("");
   const insertImages = useRef<(files: File[], at?: number) => Promise<void>>(async () => {});
+  const abort = useRef<AbortController | null>(null);
+  const onClickThread = useRef<(pos: number) => void>(() => {});
+  const lastAi = useRef<{ action: WriteAction; extra: { instruction?: string; language?: string } } | null>(null);
+
+  const extensions = useMemo(
+    () => [
+      StarterKit.configure({ link: { openOnClick: false, autolink: true, defaultProtocol: "https" }, ...(provider ? { undoRedo: false } : {}) }),
+      Placeholder.configure({ placeholder: "Start writing, or ask Amy to draft it…" }),
+      TextAlign.configure({ types: ["heading", "paragraph"] }),
+      Highlight.configure({ multicolor: false }),
+      TaskList,
+      TaskItem.configure({ nested: true }),
+      TableKit.configure({ table: { resizable: true } }),
+      CharacterCount,
+      ResizableImage,
+      CommentMark,
+      SuggestInsert,
+      SuggestDelete,
+      Suggesting,
+      ...(provider
+        ? [Collaboration.configure({ document: provider.doc }), CollaborationCaret.configure({ provider, user: provider.user })]
+        : []),
+    ],
+    [provider],
+  );
 
   const editor = useEditor({
-    extensions: EXTENSIONS,
-    content: "",
+    extensions,
     editable: false,
     editorProps: {
       attributes: { class: "doc-body", spellcheck: "true" },
-      // Pasted and dropped pictures are uploaded, then placed where they landed.
       handlePaste: (_view, event) => {
         const found = imagesIn(event.clipboardData?.files);
         if (!found.length) return false;
@@ -77,52 +161,27 @@ export function EditorView({ api, id, onError, go }: Props) {
         void insertImages.current(found, at);
         return true;
       },
+      handleClick: (_view, pos) => {
+        onClickThread.current(pos);
+        return false;
+      },
     },
     onUpdate: () => changed(),
   });
 
+  const leading = () => !provider || provider.leader;
+
   function changed() {
+    if (!leading()) {
+      setStatus("saved");
+      return;
+    }
     dirty.current = true;
     edits.current += 1;
     setStatus("unsaved");
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => void save(), SAVE_DELAY);
   }
-
-  const save = useCallback(
-    async (force = false): Promise<void> => {
-      if (!editor || (!dirty.current && !force)) return;
-      if (saving.current) {
-        await saving.current; // one save at a time; this one carries the latest text
-        if (!dirty.current) return;
-      }
-      const startedAt = edits.current;
-      setStatus("saving");
-      const run = (async () => {
-        try {
-          const saved = await api.save(id, { html: editor.getHTML(), title: titleRef.current, base_version: version.current });
-          version.current = saved.version;
-          if (edits.current === startedAt) {
-            dirty.current = false;
-            setStatus("saved");
-          }
-          setDoc((d) => (d ? { ...d, ...saved } : d));
-        } catch (e) {
-          if (e instanceof ConflictError) {
-            setConflict(e.current);
-            setStatus("unsaved");
-          } else {
-            setStatus("offline");
-            onError(e);
-          }
-        }
-      })();
-      saving.current = run;
-      await run;
-      saving.current = null;
-    },
-    [api, editor, id, onError],
-  );
 
   /** Put a version from the server into the editor, keeping the cursor about where it was. */
   const show = useCallback(
@@ -142,7 +201,58 @@ export function EditorView({ api, id, onError, go }: Props) {
     [editor],
   );
 
-  // Load the document.
+  const save = useCallback(
+    async (force = false): Promise<void> => {
+      if (!editor) return;
+      const html = leading() && (dirty.current || force);
+      if (!html && !titleDirty.current) return;
+      if (saving.current) {
+        await saving.current;
+        if (!dirty.current && !titleDirty.current) return;
+      }
+      const startedAt = edits.current;
+      const sendTitle = titleDirty.current;
+      titleDirty.current = false;
+      setStatus("saving");
+      const run = (async () => {
+        try {
+          const saved = await api.save(
+            id,
+            html
+              ? { html: editor.getHTML(), title: titleRef.current, base_version: version.current, client: provider?.client }
+              : { title: titleRef.current, client: provider?.client },
+          );
+          version.current = saved.version;
+          if (edits.current === startedAt) {
+            dirty.current = false;
+            setStatus("saved");
+          }
+          setDoc((d) => (d ? { ...d, ...saved } : d));
+        } catch (e) {
+          if (sendTitle) titleDirty.current = true;
+          if (e instanceof ConflictError) {
+            if (provider) {
+              // Live editing: the server's version wins; it reaches everyone through the room.
+              show(e.current);
+            } else {
+              setConflict(e.current);
+              setStatus("unsaved");
+            }
+          } else {
+            setStatus("offline");
+            onError(e);
+          }
+        }
+      })();
+      saving.current = run;
+      await run;
+      saving.current = null;
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [api, editor, id, onError, show, provider],
+  );
+
+  // Load the document (and, when editing live, join the shared text).
   useEffect(() => {
     if (!editor) return;
     let live = true;
@@ -150,8 +260,32 @@ export function EditorView({ api, id, onError, go }: Props) {
       .document(id)
       .then((d) => {
         if (!live) return;
-        show(d);
-        editor.setEditable(true, false); // not an edit: no save
+        version.current = d.version;
+        titleRef.current = d.title;
+        setTitle(d.title);
+        setDoc(d);
+        if (!provider) {
+          show(d);
+          editor.setEditable(true, false);
+          setReady(true);
+        } else {
+          const seed = () => {
+            editor.commands.setContent(d.html, { emitUpdate: false });
+            editor.setEditable(true, false);
+            setReady(true);
+          };
+          provider.onSeed = seed;
+          if (session.mode === "collab" && session.welcome.seed) seed();
+          else if (provider.hasState || (session.mode === "collab" && session.welcome.seeded)) {
+            editor.setEditable(true, false);
+            setReady(true);
+          } else {
+            provider.onState = () => {
+              editor.setEditable(true, false);
+              setReady(true);
+            };
+          }
+        }
         if (!d.html.trim()) editor.commands.focus();
       })
       .catch((e) => {
@@ -160,9 +294,56 @@ export function EditorView({ api, id, onError, go }: Props) {
     return () => {
       live = false;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [api, editor, id, onError, show]);
 
-  // Changes from elsewhere (Amy, another tab).
+  // Live editing: reloads asked for by the server, taking over saving, losing the connection.
+  useEffect(() => {
+    if (!provider || !editor) return;
+    provider.onReload = (_version, by) => {
+      api
+        .document(id)
+        .then((next) => {
+          show(next);
+          setNotice(`${whoDid(by)} just updated this document.`);
+          setTimeout(() => setNotice(""), 5000);
+        })
+        .catch(() => {});
+    };
+    provider.onLeader = () => changed();
+    provider.onClose = () => {
+      setNotice("Lost the live connection. Reconnecting…");
+      void save().finally(() => setTimeout(onReconnect, 1500));
+    };
+    const who = () => {
+      const list: { name: string; color: string }[] = [];
+      provider.awareness.getStates().forEach((s, client) => {
+        if (client !== provider.doc.clientID && s.user) list.push(s.user);
+      });
+      setPeople(list);
+    };
+    provider.awareness.on("change", who);
+    who();
+    return () => {
+      provider.awareness.off("change", who);
+      provider.destroy();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [provider, editor]);
+
+  const loadComments = useCallback(() => {
+    api.comments(id).then(setThreads).catch(() => {});
+  }, [api, id]);
+  useEffect(loadComments, [loadComments]);
+
+  useEffect(() => {
+    api
+      .aiModels()
+      .then((r) => setAiReady(r.configured && r.models.length > 0))
+      .catch(() => setAiReady(false));
+  }, [api]);
+
+  // Changes from elsewhere (Amy, another tab without live editing).
   useEffect(() => {
     if (!editor) return;
     return follow(api, id, (e) => {
@@ -170,27 +351,47 @@ export function EditorView({ api, id, onError, go }: Props) {
         setDeleted(true);
         return;
       }
+      if (e.type === "comments") {
+        loadComments();
+        return;
+      }
       if (e.type !== "changed" || (e.version ?? 0) <= version.current) return;
+      if (provider) {
+        // The text arrives through the room; keep the title and history in step.
+        api
+          .document(id)
+          .then((next) => {
+            if (!titleDirty.current && next.title !== titleRef.current) {
+              titleRef.current = next.title;
+              setTitle(next.title);
+            }
+            setDoc((d) => (d ? { ...d, version: next.version, updated_at: next.updated_at, updated_by: next.updated_by } : d));
+            if (!provider.leader) version.current = next.version;
+          })
+          .catch(() => {});
+        loadComments();
+        return;
+      }
       api
         .document(id)
         .then((next) => {
           if (next.version <= version.current) return;
-          if (dirty.current) {
-            setConflict(next);
-          } else {
+          if (dirty.current) setConflict(next);
+          else {
             show(next);
             setNotice(`${whoDid(next.updated_by)} just updated this document.`);
             setTimeout(() => setNotice(""), 5000);
           }
+          loadComments();
         })
         .catch(() => {});
     });
-  }, [api, editor, id, show]);
+  }, [api, editor, id, show, provider, loadComments]);
 
   // Don't lose the last keystrokes when leaving.
   useEffect(() => {
     const warn = (e: BeforeUnloadEvent) => {
-      if (dirty.current) {
+      if (dirty.current || titleDirty.current) {
         void save();
         e.preventDefault();
       }
@@ -198,14 +399,29 @@ export function EditorView({ api, id, onError, go }: Props) {
     addEventListener("beforeunload", warn);
     return () => {
       removeEventListener("beforeunload", warn);
-      if (dirty.current) void save();
+      if (dirty.current || titleDirty.current) void save();
     };
   }, [save]);
+
+  useEffect(() => {
+    if (editor) editor.storage.suggesting.enabled = suggesting;
+  }, [editor, suggesting]);
+
+  onClickThread.current = (pos: number) => {
+    if (!editor) return;
+    const found = threadsAt(editor.state, pos);
+    if (found.length) {
+      setActiveThread(found[0]);
+      setPanel("comments");
+    }
+  };
 
   function rename(value: string) {
     titleRef.current = value;
     setTitle(value);
-    changed();
+    titleDirty.current = true;
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => void save(), SAVE_DELAY);
   }
 
   async function keepMine() {
@@ -233,37 +449,127 @@ export function EditorView({ api, id, onError, go }: Props) {
     }
   };
 
+  function startComment() {
+    if (!editor) return;
+    const { from, to, empty } = editor.state.selection;
+    if (empty) return;
+    setDraft({ from, to, quote: editor.state.doc.textBetween(from, to, " ") });
+    setPanel("comments");
+  }
+
+  // ---- writing help ----
+
+  async function runAi(action: WriteAction, extra: { instruction?: string; language?: string } = {}, again?: AiJob) {
+    if (!editor) return;
+    lastAi.current = { action, extra };
+    const continuing = action === "continue";
+    const from = again ? again.from : continuing ? editor.state.selection.to : editor.state.selection.from;
+    const to = again ? again.to : editor.state.selection.to;
+    if (!continuing && from === to) {
+      setNotice("Select some text first.");
+      setTimeout(() => setNotice(""), 3000);
+      return;
+    }
+    const slice = continuing ? editor.state.doc.slice(0, to) : editor.state.doc.slice(from, to);
+    const html = getHTMLFromFragment(slice.content, editor.schema);
+    const label = action === "translate" ? `Translation (${extra.language})` : AI_LABELS[action];
+    const base: AiJob = { action, label, from, to, text: "", done: false, error: "", continuing };
+    setJob(base);
+    abort.current?.abort();
+    const ctl = new AbortController();
+    abort.current = ctl;
+    let text = "";
+    try {
+      await api.write({ action, html, title: titleRef.current, ...extra }, (chunk) => {
+        text += chunk;
+        setJob((j) => (j ? { ...j, text } : j));
+      }, ctl.signal);
+      setJob((j) => (j ? { ...j, text: text.trim(), done: true } : j));
+    } catch (e) {
+      if (ctl.signal.aborted) return;
+      setJob((j) => (j ? { ...j, error: e instanceof Error ? e.message : String(e) } : j));
+    }
+  }
+
+  async function applyAi(how: "replace" | "below") {
+    if (!editor || !job) return;
+    try {
+      const html = await api.toHtml(job.text);
+      const size = editor.state.doc.content.size;
+      if (how === "replace") {
+        editor.chain().focus().insertContentAt({ from: Math.min(job.from, size), to: Math.min(job.to, size) }, html).run();
+      } else {
+        const $to = editor.state.doc.resolve(Math.min(job.to, size));
+        const at = $to.depth >= 1 ? $to.after(1) : $to.pos;
+        editor.chain().focus().insertContentAt(at, html).run();
+      }
+      setJob(null);
+    } catch (e) {
+      onError(e);
+    }
+  }
+
+  const suggestionCount = useEditorState({ editor, selector: ({ editor: e }) => (e ? listSuggestions(e.state).length : 0) }) ?? 0;
+  const openThreads = threads.filter((t) => !t.resolved_at).length;
+
+  // Highlights: resolved threads fade out; the thread you're looking at stands out.
+  const threadCss = [
+    ...threads.filter((t) => t.resolved_at).map((t) => `.doc-body span[data-comment="${t.id}"]{background:none;border-bottom:none}`),
+    activeThread ? `.doc-body span[data-comment="${activeThread}"]{background:var(--comment-active)}` : "",
+  ].join("\n");
+
   if (!doc || !editor) return <div className="page muted">Loading…</div>;
 
   return (
     <div className="editor-page">
+      <style>{threadCss}</style>
       <header className="editor-head">
         <button className="link" onClick={() => go({ view: "documents" })} title="All documents">
           <Icon name="doc" /> Documents
         </button>
-        <input
-          className="doc-title-input"
-          value={title}
-          onChange={(e) => rename(e.target.value)}
-          aria-label="Title"
-          placeholder="Untitled"
-        />
+        <input className="doc-title-input" value={title} onChange={(e) => rename(e.target.value)} aria-label="Title" placeholder="Untitled" />
         <span className={`save-status ${status}`} aria-live="polite">
-          {status === "saved" ? `Saved · ${whoDid(doc.updated_by)} ${ago(doc.updated_at)}` : status === "saving" ? "Saving…" : status === "unsaved" ? "Unsaved" : "Not saved: offline?"}
+          {status === "saved"
+            ? `Saved · ${whoDid(doc.updated_by)} ${ago(doc.updated_at)}`
+            : status === "saving"
+              ? "Saving…"
+              : status === "unsaved"
+                ? "Unsaved"
+                : "Not saved: offline?"}
         </span>
         <span className="head-actions">
+          {provider && (
+            <span className="people" title={people.length ? `Also editing: ${people.map((p) => p.name).join(", ")}` : "Live editing: others who open this document edit along with you"}>
+              <Icon name="users" />
+              {people.map((p, i) => (
+                <span key={i} className="person" style={{ background: p.color }} title={p.name}>
+                  {p.name.slice(0, 1).toUpperCase()}
+                </span>
+              ))}
+            </span>
+          )}
+          <button className={`secondary ${panel === "comments" ? "active" : ""}`} onClick={() => setPanel((p) => (p === "comments" ? null : "comments"))} title="Comments">
+            <Icon name="comment" /> {openThreads || ""}
+          </button>
+          <button className={`secondary ${panel === "suggestions" ? "active" : ""}`} onClick={() => setPanel((p) => (p === "suggestions" ? null : "suggestions"))} title="Suggestions">
+            <Icon name="suggest" /> {suggestionCount || ""}
+          </button>
           <ExportMenu api={api} id={id} onError={onError} beforeExport={() => save()} />
-          <button className={`secondary ${panel ? "active" : ""}`} onClick={() => setPanel((p) => !p)} title="Version history">
+          <button className={`secondary ${panel === "history" ? "active" : ""}`} onClick={() => setPanel((p) => (p === "history" ? null : "history"))} title="Version history">
             <Icon name="history" /> History
           </button>
         </span>
       </header>
       {conflict && (
         <div className="banner-row warn-row">
-          <span>
-            {whoDid(conflict.updated_by)} changed this document while you were editing.
-          </span>
-          <button className="secondary" onClick={() => { setConflict(null); show(conflict); }}>
+          <span>{whoDid(conflict.updated_by)} changed this document while you were editing.</span>
+          <button
+            className="secondary"
+            onClick={() => {
+              setConflict(null);
+              show(conflict);
+            }}
+          >
             Use theirs
           </button>
           <button className="secondary" onClick={() => void keepMine()}>
@@ -280,35 +586,66 @@ export function EditorView({ api, id, onError, go }: Props) {
           </button>
         </div>
       )}
+      {suggesting && <div className="banner-row info-row suggesting-row">Suggesting: your changes show as suggestions for others to accept or reject.</div>}
       {notice && <div className="banner-row info-row">{notice}</div>}
-      <Toolbar editor={editor} onImages={(f) => void insertImages.current(f)} />
+      <Toolbar
+        editor={editor}
+        onImages={(f) => void insertImages.current(f)}
+        onComment={startComment}
+        onAi={(action, extra) => void runAi(action, extra)}
+        aiReady={aiReady}
+        suggesting={suggesting}
+        onSuggesting={setSuggesting}
+      />
       <div className="editor-body">
         <div className="doc-scroll">
           <article
-            className="doc-paper"
+            className={`doc-paper ${suggesting ? "suggesting" : ""}`}
             onMouseDown={(e) => {
-              // Clicks in the page's margins or below the text go to the end of the text.
               if (e.target === e.currentTarget) {
                 e.preventDefault();
                 editor.commands.focus("end");
               }
             }}
           >
+            {!ready && <p className="muted small">Joining…</p>}
             <EditorContent editor={editor} />
           </article>
           <Counts editor={editor} />
         </div>
-        {panel && (
-          <Revisions
+        {panel === "history" && <Revisions api={api} id={id} version={doc.version} onRestored={(d) => (provider ? undefined : show(d))} onClose={() => setPanel(null)} onError={onError} />}
+        {panel === "comments" && (
+          <CommentsPanel
             api={api}
             id={id}
-            version={doc.version}
-            onRestored={(d) => show(d)}
-            onClose={() => setPanel(false)}
+            editor={editor}
+            threads={threads}
+            draft={draft}
+            active={activeThread}
+            onActive={setActiveThread}
+            onDraftDone={() => setDraft(null)}
+            reload={loadComments}
             onError={onError}
+            onClose={() => {
+              setPanel(null);
+              setActiveThread(null);
+              setDraft(null);
+            }}
           />
         )}
+        {panel === "suggestions" && <SuggestionsPanel editor={editor} onClose={() => setPanel(null)} />}
       </div>
+      {job && (
+        <AiPanel
+          job={job}
+          onApply={(how) => void applyAi(how)}
+          onRetry={() => job && lastAi.current && void runAi(lastAi.current.action, lastAi.current.extra, job)}
+          onDiscard={() => {
+            abort.current?.abort();
+            setJob(null);
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -319,180 +656,4 @@ function Counts({ editor }: { editor: Editor }) {
     selector: ({ editor: e }) => ({ words: e.storage.characterCount.words() as number }),
   });
   return <p className="doc-counts muted small">{counts.words} words</p>;
-}
-
-// ---- toolbar ----
-
-type Tool = { icon?: IconName; text?: string; label: string; active?: boolean; disabled?: boolean; run: () => void; cls?: string };
-
-function Toolbar({ editor, onImages }: { editor: Editor; onImages: (files: File[]) => void }) {
-  const picker = useRef<HTMLInputElement>(null);
-  const s = useEditorState({
-    editor,
-    selector: ({ editor: e }) => ({
-      block: e.isActive("heading", { level: 1 })
-        ? "h1"
-        : e.isActive("heading", { level: 2 })
-          ? "h2"
-          : e.isActive("heading", { level: 3 })
-            ? "h3"
-            : e.isActive("codeBlock")
-              ? "code"
-              : "p",
-      bold: e.isActive("bold"),
-      italic: e.isActive("italic"),
-      underline: e.isActive("underline"),
-      strike: e.isActive("strike"),
-      code: e.isActive("code"),
-      link: e.isActive("link"),
-      highlight: e.isActive("highlight"),
-      bullet: e.isActive("bulletList"),
-      ordered: e.isActive("orderedList"),
-      task: e.isActive("taskList"),
-      quote: e.isActive("blockquote"),
-      table: e.isActive("table"),
-      left: e.isActive({ textAlign: "left" }),
-      center: e.isActive({ textAlign: "center" }),
-      right: e.isActive({ textAlign: "right" }),
-      undo: e.can().undo(),
-      redo: e.can().redo(),
-    }),
-  });
-  const chain = () => editor.chain().focus();
-
-  function setBlock(value: string) {
-    if (value === "p") chain().setParagraph().run();
-    else if (value === "code") chain().toggleCodeBlock().run();
-    else chain().toggleHeading({ level: Number(value[1]) as 1 | 2 | 3 }).run();
-  }
-
-  function link() {
-    const current = editor.getAttributes("link").href as string | undefined;
-    const url = prompt("Link to (leave empty to remove the link):", current ?? "https://");
-    if (url === null) return;
-    if (!url.trim() || url.trim() === "https://") chain().extendMarkRange("link").unsetLink().run();
-    else chain().extendMarkRange("link").setLink({ href: url.trim() }).run();
-  }
-
-  const groups: Tool[][] = [
-    [
-      { icon: "undo", label: "Undo (Ctrl+Z)", disabled: !s.undo, run: () => chain().undo().run() },
-      { icon: "redo", label: "Redo (Ctrl+Shift+Z)", disabled: !s.redo, run: () => chain().redo().run() },
-    ],
-    [
-      { text: "B", label: "Bold (Ctrl+B)", active: s.bold, run: () => chain().toggleBold().run(), cls: "t-bold" },
-      { text: "I", label: "Italic (Ctrl+I)", active: s.italic, run: () => chain().toggleItalic().run(), cls: "t-italic" },
-      { text: "U", label: "Underline (Ctrl+U)", active: s.underline, run: () => chain().toggleUnderline().run(), cls: "t-underline" },
-      { text: "S", label: "Strikethrough", active: s.strike, run: () => chain().toggleStrike().run(), cls: "t-strike" },
-      { text: "</>", label: "Code", active: s.code, run: () => chain().toggleCode().run(), cls: "t-code" },
-      { icon: "highlight", label: "Highlight", active: s.highlight, run: () => chain().toggleHighlight().run() },
-      { icon: "link", label: "Link (Ctrl+K)", active: s.link, run: link },
-    ],
-    [
-      { icon: "listBullet", label: "Bulleted list", active: s.bullet, run: () => chain().toggleBulletList().run() },
-      { icon: "listNumber", label: "Numbered list", active: s.ordered, run: () => chain().toggleOrderedList().run() },
-      { icon: "listTask", label: "Checklist", active: s.task, run: () => chain().toggleTaskList().run() },
-      { icon: "quote", label: "Quote", active: s.quote, run: () => chain().toggleBlockquote().run() },
-      { icon: "rule", label: "Divider", run: () => chain().setHorizontalRule().run() },
-    ],
-    [
-      { icon: "alignLeft", label: "Align left", active: s.left, run: () => chain().setTextAlign("left").run() },
-      { icon: "alignCenter", label: "Center", active: s.center, run: () => chain().setTextAlign("center").run() },
-      { icon: "alignRight", label: "Align right", active: s.right, run: () => chain().setTextAlign("right").run() },
-    ],
-    [
-      { icon: "table", label: "Insert table", active: s.table, run: () => chain().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() },
-      { icon: "image", label: "Insert image (or paste or drop one)", run: () => picker.current?.click() },
-    ],
-  ];
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k" && editor.isFocused) {
-        e.preventDefault();
-        link();
-      }
-    };
-    addEventListener("keydown", onKey);
-    return () => removeEventListener("keydown", onKey);
-  });
-
-  return (
-    <div className="toolbar" role="toolbar" aria-label="Formatting">
-      <input
-        ref={picker}
-        type="file"
-        accept={IMAGE_TYPES.join(",")}
-        multiple
-        hidden
-        onChange={(e) => {
-          onImages(imagesIn(e.target.files));
-          e.target.value = "";
-        }}
-      />
-      <select value={s.block} onChange={(e) => setBlock(e.target.value)} aria-label="Text style">
-        <option value="p">Text</option>
-        <option value="h1">Heading 1</option>
-        <option value="h2">Heading 2</option>
-        <option value="h3">Heading 3</option>
-        <option value="code">Code block</option>
-      </select>
-      {groups.map((group, i) => (
-        <span key={i} className="tool-group">
-          {group.map((t) => (
-            <button
-              key={t.label}
-              type="button"
-              className={`tool ${t.active ? "on" : ""} ${t.cls ?? ""}`}
-              title={t.label}
-              aria-label={t.label}
-              aria-pressed={t.active ?? undefined}
-              disabled={t.disabled}
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={t.run}
-            >
-              {t.icon ? <Icon name={t.icon} /> : t.text}
-            </button>
-          ))}
-        </span>
-      ))}
-      {s.table && (
-        <span className="tool-group table-tools">
-          <button type="button" className="tool wide" onClick={() => chain().addRowAfter().run()}>+ Row</button>
-          <button type="button" className="tool wide" onClick={() => chain().addColumnAfter().run()}>+ Column</button>
-          <button type="button" className="tool wide" onClick={() => chain().deleteRow().run()}>− Row</button>
-          <button type="button" className="tool wide" onClick={() => chain().deleteColumn().run()}>− Column</button>
-          <button type="button" className="tool wide danger" onClick={() => chain().deleteTable().run()}>Delete table</button>
-        </span>
-      )}
-    </div>
-  );
-}
-
-// ---- export ----
-
-function ExportMenu({ api, id, onError, beforeExport }: { api: Api; id: string; onError: (e: unknown) => void; beforeExport: () => Promise<void> }) {
-  const ref = useRef<HTMLDetailsElement>(null);
-  async function run(action: () => void | Promise<void>) {
-    ref.current?.removeAttribute("open");
-    try {
-      await beforeExport();
-      await action();
-    } catch (e) {
-      onError(e);
-    }
-  }
-  return (
-    <details className="menu" ref={ref}>
-      <summary className="button secondary">
-        <Icon name="download" /> Export
-      </summary>
-      <div className="menu-items">
-        <button className="link" onClick={() => void run(() => api.download(id, "docx"))}>Word (.docx)</button>
-        <button className="link" onClick={() => void run(() => api.download(id, "md"))}>Markdown (.md)</button>
-        <button className="link" onClick={() => void run(() => api.download(id, "html"))}>Web page (.html)</button>
-        <button className="link" onClick={() => void run(() => window.print())}>Print or save as PDF</button>
-      </div>
-    </details>
-  );
 }

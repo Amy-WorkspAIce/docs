@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { getPref, setPref, type Api, type SystemInfo } from "../api";
+import { myName } from "./EditorView";
 
 type Theme = "dark" | "light" | "system";
 
@@ -12,8 +13,14 @@ export function SettingsView({ api, onSignOut }: { api: Api; onSignOut: () => vo
   const [info, setInfo] = useState<SystemInfo | null>(null);
   const [theme, setTheme] = useState<Theme>(((getPref("theme") as Theme) || "dark"));
 
+  const [name, setName] = useState(myName);
+  const [ai, setAi] = useState<{ configured: boolean; models: string[]; error: string | null } | null>(null);
+  const [model, setModel] = useState("");
+
   useEffect(() => {
     api.system().then(setInfo).catch(() => {});
+    api.aiModels().then(setAi).catch(() => setAi({ configured: false, models: [], error: null }));
+    api.settings().then((s) => setModel(s.ai_model)).catch(() => {});
   }, [api]);
 
   return (
@@ -31,6 +38,55 @@ export function SettingsView({ api, onSignOut }: { api: Api; onSignOut: () => vo
           Any other MCP client can use Docs too: the endpoint is <code>{location.origin}/mcp</code>, with Docs' API key as a
           bearer token.
         </p>
+      </section>
+
+      <section className="card setting">
+        <h2>Writing help</h2>
+        {ai === null ? (
+          <p className="muted small">Checking the AI Platform…</p>
+        ) : !ai.configured ? (
+          <p className="muted small">
+            The AI button in the editor (improve, shorten, translate, continue writing...) works through the AI Platform. Install Docs
+            from the hub next to it and they connect by themselves, or set <code>AMY_AI_URL</code> and <code>AMY_AI_KEY</code>.
+          </p>
+        ) : ai.error ? (
+          <p className="error small">{ai.error}</p>
+        ) : (
+          <label className="field">
+            <span className="field-label">Model</span>
+            <select
+              value={model}
+              onChange={async (e) => {
+                setModel(e.target.value);
+                await api.saveSettings({ ai_model: e.target.value }).catch(() => {});
+              }}
+            >
+              <option value="">Automatic ({ai.models[0] ?? "none installed"})</option>
+              {ai.models.map((m) => (
+                <option key={m} value={m}>
+                  {m}
+                </option>
+              ))}
+            </select>
+            <span className="muted small">Smaller models answer faster; larger ones write better.</span>
+          </label>
+        )}
+      </section>
+
+      <section className="card setting">
+        <h2>Editing together</h2>
+        <label className="field">
+          <span className="field-label">Your name</span>
+          <input
+            value={name}
+            maxLength={40}
+            onChange={(e) => {
+              setName(e.target.value);
+              if (e.target.value.trim()) setPref("name", e.target.value.trim());
+            }}
+          />
+          <span className="muted small">Shown next to your cursor when someone else has the same document open (this browser only).</span>
+        </label>
       </section>
 
       <section className="card setting">

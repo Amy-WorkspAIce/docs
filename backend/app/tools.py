@@ -12,7 +12,7 @@ from collections.abc import Callable
 
 import httpx
 
-from app import charts, convert
+from app import charts, convert, suggest
 from app.db import Conflict
 from app.images import MAX_BYTES, ImageError, Images
 from app.mcp import McpTool, ToolFailed
@@ -24,13 +24,20 @@ INSTRUCTIONS = (
     "tools: they edit just the part you name, keep the rest as it was, and save every change "
     "as a revision the user can undo. Prefer small edits (edit_document, replace_section, "
     "add_to_document) over rewriting a whole document. Put charts in with add_chart (give the "
-    "numbers; it draws them) and pictures with add_image."
+    "numbers; it draws them) and pictures with add_image. To propose changes for the user to "
+    "review instead of making them, pass as_suggestion: they show as tracked changes the user "
+    "accepts or rejects. Comment on a passage with add_comment; read the user's comments with "
+    "list_comments."
 )
 
 READ_LIMIT = 30_000
 
 DOC = {"type": "string", "description": "The document's id or exact title"}
 MARKDOWN = {"type": "string", "description": "Markdown (headings, lists, tables, links...)"}
+AS_SUGGESTION = {
+    "type": "boolean",
+    "description": "Propose the change as a tracked suggestion the user accepts or rejects",
+}
 
 
 def _ago(ts: float) -> str:
@@ -69,7 +76,14 @@ def tools(docs: Documents, images: Images, http: Callable[[], httpx.AsyncClient]
             )
         return doc
 
-    def change(doc: dict, html: str, note: str, title: str | None = None) -> str:
+    def change(doc: dict, html: str, note: str, title: str | None = None,
+               suggestion: bool = False) -> str:  # fmt: skip
+        sid = None
+        if suggestion:
+            html, sid = suggest.as_suggestion(doc["html"], html)
+            if sid is None:
+                raise ToolFailed("That wouldn't change anything.")
+            note = "Suggested: " + note[0].lower() + note[1:]
         try:
             saved = docs.save(
                 doc["id"],
@@ -84,7 +98,10 @@ def tools(docs: Documents, images: Images, http: Callable[[], httpx.AsyncClient]
             raise ToolFailed(
                 "The document changed while you were editing it; read it again and redo the edit."
             ) from exc
-        return f'Saved "{saved["title"]}" (id {saved["id"]}, version {saved["version"]}). {note}'
+        done = f'Saved "{saved["title"]}" (id {saved["id"]}, version {saved["version"]}). {note}'
+        if sid:
+            done += f" Suggestion {sid} is waiting for the user to accept or reject it."
+        return done
 
     def edit_error(exc: convert.EditError) -> ToolFailed:
         return ToolFailed(str(exc))
@@ -109,15 +126,12 @@ def tools(docs: Documents, images: Images, http: Callable[[], httpx.AsyncClient]
     async def read_document(args: dict) -> str:
         doc = get(args)
         section = str(args.get("section") or "").strip()
+        html = suggest.accepted(doc["html"])  # how it reads once its suggestions are accepted
         try:
-            body = (
-                convert.section_markdown(doc["html"], section)
-                if section
-                else convert.to_markdown(doc["html"])
-            )
+            body = convert.section_markdown(html, section) if section else convert.to_markdown(html)
         except convert.EditError as exc:
             raise edit_error(exc) from exc
-        outline = convert.headings(doc["html"])
+        outline = convert.headings(html)
         head = [
             f"Title: {doc['title']}",
             f"Id: {doc['id']} · version {doc['version']} · updated {_ago(doc['updated_at'])} "
@@ -125,6 +139,16 @@ def tools(docs: Documents, images: Images, http: Callable[[], httpx.AsyncClient]
         ]
         if outline:
             head.append("Headings: " + " / ".join("#" * lvl + " " + t for lvl, t in outline))
+        pending = suggest.listing(doc["html"])
+        if pending:
+            head.append(
+                f"{len(pending)} suggestion(s) are waiting for review; the text below shows them "
+                "accepted (list_suggestions shows each one)."
+            )
+        open_threads = [c for c in docs.db.comments(doc["id"]) if c["id"] == c["thread"]
+                        and c["resolved_at"] is None]  # fmt: skip
+        if open_threads:
+            head.append(f"{len(open_threads)} open comment thread(s) (list_comments).")
         if len(body) > READ_LIMIT:
             body = (
                 body[:READ_LIMIT]
@@ -146,7 +170,8 @@ def tools(docs: Documents, images: Images, http: Callable[[], httpx.AsyncClient]
             )  # fmt: skip
         except convert.EditError as exc:
             raise edit_error(exc) from exc
-        return change(doc, html, f"Replaced {n} place{'s' if n != 1 else ''}.")
+        return change(doc, html, f"Replaced {n} place{'s' if n != 1 else ''}.",
+                      suggestion=bool(args.get("as_suggestion")))  # fmt: skip
 
     async def replace_section(args: dict) -> str:
         doc = get(args)
@@ -155,7 +180,8 @@ def tools(docs: Documents, images: Images, http: Callable[[], httpx.AsyncClient]
             html = convert.replace_section(doc["html"], heading, str(args.get("content") or ""))
         except convert.EditError as exc:
             raise edit_error(exc) from exc
-        return change(doc, html, f'Rewrote the "{heading}" section.')
+        return change(doc, html, f'Rewrote the "{heading}" section.',
+                      suggestion=bool(args.get("as_suggestion")))  # fmt: skip
 
     async def add_to_document(args: dict) -> str:
         doc = get(args)
@@ -168,7 +194,8 @@ def tools(docs: Documents, images: Images, http: Callable[[], httpx.AsyncClient]
         where = (
             f'at the end of "{after}"' if after else "at the start" if at_start else "at the end"
         )
-        return change(doc, html, f"Added text {where}.")
+        return change(doc, html, f"Added text {where}.",
+                      suggestion=bool(args.get("as_suggestion")))  # fmt: skip
 
     async def rewrite_document(args: dict) -> str:
         doc = get(args)
@@ -178,7 +205,8 @@ def tools(docs: Documents, images: Images, http: Callable[[], httpx.AsyncClient]
             raise ToolFailed("Give new content, a new title, or both.")
         html = convert.to_html(str(content)) if content is not None else doc["html"]
         note = "Renamed it." if content is None else "Rewrote it."
-        return change(doc, html, note, title)
+        as_suggestion = content is not None and bool(args.get("as_suggestion"))
+        return change(doc, html, note, title, suggestion=as_suggestion)
 
     def place(doc: dict, src: str, alt: str, caption: str, args: dict, what: str) -> str:
         alt = " ".join(alt.replace("[", "(").replace("]", ")").split())
@@ -240,6 +268,113 @@ def tools(docs: Documents, images: Images, http: Callable[[], httpx.AsyncClient]
         alt = str(args.get("alt") or "").strip() or "Image"
         return place(doc, src, alt, str(args.get("caption") or ""), args, "an image")
 
+    # ---- comments ----
+
+    def thread_of(doc: dict, ref: str) -> dict:
+        roots = [c for c in docs.db.comments(doc["id"]) if c["id"] == c["thread"]]
+        found = next((c for c in roots if c["id"] == ref), None)
+        if found is None:
+            raise ToolFailed(
+                f'No comment thread "{ref}". list_comments shows the threads and their ids.'
+            )
+        return found
+
+    async def list_comments(args: dict) -> str:
+        doc = get(args)
+        everything = docs.db.comments(doc["id"])
+        anchored = suggest.anchored_text(doc["html"])
+        show_resolved = bool(args.get("include_resolved"))
+        out = []
+        for root in [c for c in everything if c["id"] == c["thread"]]:
+            if root["resolved_at"] and not show_resolved:
+                continue
+            on = anchored.get(root["id"])
+            where = f'on "{on[:120]}"' if on else f'(its text "{root["quote"][:80]}" was removed)'
+            state = " [resolved]" if root["resolved_at"] else ""
+            lines = [f"- Thread {root['id']}{state} {where}:"]
+            for c in [x for x in everything if x["thread"] == root["id"]]:
+                lines.append(f"  - {_who(c['author'])}, {_ago(c['created_at'])}: {c['body']}")
+            out.append("\n".join(lines))
+        if not out:
+            return "No open comments." if not show_resolved else "No comments."
+        return "\n".join(out)
+
+    async def add_comment(args: dict) -> str:
+        doc = get(args)
+        body = str(args.get("text") or "").strip()
+        if not body:
+            raise ToolFailed("Write the comment's text.")
+        quote = str(args.get("quote") or "")
+        thread = suggest.new_id()
+        try:
+            html = suggest.anchor(doc["html"], quote, thread)
+        except suggest.QuoteNotFound as exc:
+            raise ToolFailed(str(exc)) from exc
+        docs.db.add_comment(doc["id"], "amy", body, None, quote, cid=thread)
+        change(doc, html, f'Commented on "{quote[:60]}".')
+        docs.events.publish(doc["id"], {"type": "comments", "by": "amy"})
+        return f'Added comment thread {thread} on "{quote[:80]}".'
+
+    async def reply_comment(args: dict) -> str:
+        doc = get(args)
+        root = thread_of(doc, str(args.get("thread") or ""))
+        body = str(args.get("text") or "").strip()
+        if not body:
+            raise ToolFailed("Write the reply's text.")
+        docs.db.add_comment(doc["id"], "amy", body, root["id"])
+        docs.events.publish(doc["id"], {"type": "comments", "by": "amy"})
+        return f"Replied in thread {root['id']}."
+
+    async def resolve_comment(args: dict) -> str:
+        doc = get(args)
+        root = thread_of(doc, str(args.get("thread") or ""))
+        resolved = args.get("resolved", True) is not False
+        docs.db.resolve_thread(doc["id"], root["id"], resolved)
+        docs.events.publish(doc["id"], {"type": "comments", "by": "amy"})
+        return f"{'Resolved' if resolved else 'Reopened'} thread {root['id']}."
+
+    # ---- suggestions ----
+
+    async def list_suggestions(args: dict) -> str:
+        doc = get(args)
+        found = suggest.listing(doc["html"])
+        if not found:
+            return "No suggestions are waiting."
+        out = []
+        for s in found:
+            bits = []
+            if s["deleted"]:
+                bits.append(f'removes "{s["deleted"][:200]}"')
+            if s["inserted"]:
+                bits.append(f'adds "{s["inserted"][:200]}"')
+            out.append(f"- {s['id']} by {_who(s['by'])}: {' and '.join(bits)}")
+        return "\n".join(out)
+
+    def resolve(args: dict, accept: bool) -> str:
+        doc = get(args)
+        pending = {s["id"] for s in suggest.listing(doc["html"])}
+        if not pending:
+            return "No suggestions are waiting."
+        ids = args.get("ids")
+        if ids:
+            unknown = [i for i in ids if i not in pending]
+            if unknown:
+                raise ToolFailed(
+                    f"No suggestion {', '.join(unknown)}. Waiting: {', '.join(sorted(pending))}."
+                )
+            chosen = set(ids)
+        else:
+            chosen = pending
+        fn = suggest.accepted if accept else suggest.rejected
+        verb = "Accepted" if accept else "Rejected"
+        return change(doc, fn(doc["html"], chosen), f"{verb} {len(chosen)} suggestion(s).")
+
+    async def accept_suggestions(args: dict) -> str:
+        return resolve(args, True)
+
+    async def reject_suggestions(args: dict) -> str:
+        return resolve(args, False)
+
     async def delete_document(args: dict) -> str:
         doc = get(args)
         docs.trash(doc["id"])
@@ -284,6 +419,7 @@ def tools(docs: Documents, images: Images, http: Callable[[], httpx.AsyncClient]
                 "find": {"type": "string", "description": "Exact text to replace"},
                 "replace": {"type": "string", "description": "New text (Markdown)"},
                 "replace_all": {"type": "boolean"},
+                "as_suggestion": AS_SUGGESTION,
             },
             ["document", "find"],
         ),
@@ -293,7 +429,12 @@ def tools(docs: Documents, images: Images, http: Callable[[], httpx.AsyncClient]
             "Replace everything under a heading (up to the next heading of the same level) "
             "with new Markdown. The heading stays unless the new content starts with one.",
             replace_section,
-            {"document": DOC, "heading": {"type": "string"}, "content": MARKDOWN},
+            {
+                "document": DOC,
+                "heading": {"type": "string"},
+                "content": MARKDOWN,
+                "as_suggestion": AS_SUGGESTION,
+            },  # fmt: skip
             ["document", "heading", "content"],
         ),
         McpTool(
@@ -309,6 +450,7 @@ def tools(docs: Documents, images: Images, http: Callable[[], httpx.AsyncClient]
                     "description": "Add at the end of the section under this heading (optional)",
                 },
                 "at_start": {"type": "boolean", "description": "Add at the very start"},
+                "as_suggestion": AS_SUGGESTION,
             },
             ["document", "content"],
         ),
@@ -318,7 +460,12 @@ def tools(docs: Documents, images: Images, http: Callable[[], httpx.AsyncClient]
             "Replace a whole document's content and/or its title. Formatting Markdown can't "
             "express is lost, so prefer the smaller edits when you can.",
             rewrite_document,
-            {"document": DOC, "content": MARKDOWN, "title": {"type": "string"}},
+            {
+                "document": DOC,
+                "content": MARKDOWN,
+                "title": {"type": "string"},
+                "as_suggestion": AS_SUGGESTION,
+            },  # fmt: skip
             ["document"],
         ),
         McpTool(
@@ -370,6 +517,65 @@ def tools(docs: Documents, images: Images, http: Callable[[], httpx.AsyncClient]
                 "caption": {"type": "string", "description": "A line under the image"},
                 **WHERE,
             },
+            ["document"],
+        ),
+        McpTool(
+            "list_comments",
+            "Read comments",
+            "The comment threads on a document: who said what, and the text each is on.",
+            list_comments,
+            {"document": DOC, "include_resolved": {"type": "boolean"}},
+            ["document"],
+            read_only=True,
+        ),
+        McpTool(
+            "add_comment",
+            "Comment on text",
+            "Start a comment thread on a passage. 'quote' is a short exact phrase from "
+            "read_document that the comment is about.",
+            add_comment,
+            {"document": DOC, "quote": {"type": "string"}, "text": {"type": "string"}},
+            ["document", "quote", "text"],
+        ),
+        McpTool(
+            "reply_comment",
+            "Reply to a comment",
+            "Reply in a comment thread (ids from list_comments).",
+            reply_comment,
+            {"document": DOC, "thread": {"type": "string"}, "text": {"type": "string"}},
+            ["document", "thread", "text"],
+        ),
+        McpTool(
+            "resolve_comment",
+            "Resolve a comment",
+            "Mark a comment thread resolved (resolved=false reopens it).",
+            resolve_comment,
+            {"document": DOC, "thread": {"type": "string"}, "resolved": {"type": "boolean"}},
+            ["document", "thread"],
+        ),
+        McpTool(
+            "list_suggestions",
+            "List suggestions",
+            "Tracked changes waiting for review: who suggested them and what they add or remove.",
+            list_suggestions,
+            {"document": DOC},
+            ["document"],
+            read_only=True,
+        ),
+        McpTool(
+            "accept_suggestions",
+            "Accept suggestions",
+            "Accept tracked changes: these ids, or all of them.",
+            accept_suggestions,
+            {"document": DOC, "ids": {"type": "array", "items": {"type": "string"}}},
+            ["document"],
+        ),
+        McpTool(
+            "reject_suggestions",
+            "Reject suggestions",
+            "Reject tracked changes: these ids, or all of them.",
+            reject_suggestions,
+            {"document": DOC, "ids": {"type": "array", "items": {"type": "string"}}},
             ["document"],
         ),
         McpTool(

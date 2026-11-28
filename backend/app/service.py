@@ -3,7 +3,7 @@
 import asyncio
 from collections import defaultdict
 
-from app import convert
+from app import convert, suggest
 from app.db import Database
 
 ALL = "*"  # the channel for "some document was created, changed or deleted"
@@ -36,28 +36,36 @@ class Documents:
     def __init__(self, db: Database, events: Events):
         self.db = db
         self.events = events
+        # Called with (document id, event) on every change: co-editing rooms listen here.
+        self.listeners: list = []
 
-    def _changed(self, doc: dict, kind: str = "changed") -> None:
-        self.events.publish(
-            doc["id"],
-            {"type": kind, "version": doc.get("version"), "by": doc.get("updated_by", "you")},
-        )
+    def _changed(self, doc: dict, kind: str = "changed", client: str | None = None) -> None:
+        event = {"type": kind, "version": doc.get("version"), "by": doc.get("updated_by", "you"),
+                 "client": client}  # fmt: skip
+        self.events.publish(doc["id"], event)
+        for listener in self.listeners:
+            listener(doc["id"], event)
 
     def create(self, title: str, html: str, author: str = "you", note: str = "") -> dict:
         doc = self.db.create(
-            title.strip() or "Untitled", html, convert.plain_text(html), author, note
+            title.strip() or "Untitled",
+            html,
+            convert.plain_text(suggest.accepted(html)),
+            author,
+            note,
         )
         self._changed(doc, "created")
         return doc
 
-    def save(self, doc_id: str, **fields) -> dict:
-        """Change a document (see Database.save); raises KeyError or Conflict."""
+    def save(self, doc_id: str, client: str | None = None, **fields) -> dict:
+        """Change a document (see Database.save); raises KeyError or Conflict. ``client`` is
+        the editor (co-editing connection) that made the change, if any."""
         if fields.get("html") is not None:
-            fields["text"] = convert.plain_text(fields["html"])
+            fields["text"] = convert.plain_text(suggest.accepted(fields["html"]))
         if fields.get("title") is not None:
             fields["title"] = fields["title"].strip() or "Untitled"
         doc = self.db.save(doc_id, **fields)
-        self._changed(doc)
+        self._changed(doc, client=client)
         return doc
 
     def trash(self, doc_id: str) -> bool:

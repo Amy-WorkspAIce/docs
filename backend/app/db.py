@@ -37,6 +37,21 @@ CREATE TABLE IF NOT EXISTS revisions (
     updated_at REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS revisions_by_document ON revisions(document_id, created_at);
+CREATE TABLE IF NOT EXISTS comments (
+    id TEXT PRIMARY KEY,
+    document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    thread TEXT NOT NULL,             -- the id of the thread's first comment
+    author TEXT NOT NULL,             -- you, amy
+    body TEXT NOT NULL,
+    quote TEXT NOT NULL DEFAULT '',   -- the text it was attached to, when it was made
+    created_at REAL NOT NULL,
+    resolved_at REAL                  -- on the first comment: the thread is resolved
+);
+CREATE INDEX IF NOT EXISTS comments_by_document ON comments(document_id, thread, created_at);
+CREATE TABLE IF NOT EXISTS settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
 """
 
 # The editor's saves update the latest revision while the same author keeps going.
@@ -262,3 +277,57 @@ class Database:
                 "SELECT * FROM revisions WHERE document_id = ? AND id = ?", (doc_id, rev_id)
             ).fetchone()
         return dict(row) if row else None
+
+    # ---- comments ----
+
+    def comments(self, doc_id: str) -> list[dict]:
+        with self.connect() as db:
+            rows = db.execute(
+                "SELECT * FROM comments WHERE document_id = ? ORDER BY created_at", (doc_id,)
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def add_comment(self, doc_id: str, author: str, body: str, thread: str | None = None,
+                    quote: str = "", cid: str | None = None) -> dict:  # fmt: skip
+        now = time.time()
+        cid = cid or new_id()
+        row = {"id": cid, "document_id": doc_id, "thread": thread or cid, "author": author,
+               "body": body, "quote": quote[:500], "created_at": now, "resolved_at": None}  # fmt: skip
+        with self.connect() as db:
+            db.execute(
+                "INSERT INTO comments VALUES (:id, :document_id, :thread, :author, :body, :quote, "
+                ":created_at, :resolved_at)",
+                row,
+            )
+        return row
+
+    def resolve_thread(self, doc_id: str, thread: str, resolved: bool) -> bool:
+        with self.connect() as db:
+            cur = db.execute(
+                "UPDATE comments SET resolved_at = ? WHERE document_id = ? AND id = ?",
+                (time.time() if resolved else None, doc_id, thread),
+            )
+        return cur.rowcount > 0
+
+    def delete_comment(self, doc_id: str, cid: str) -> bool:
+        """Delete a comment; deleting a thread's first comment deletes the thread."""
+        with self.connect() as db:
+            cur = db.execute(
+                "DELETE FROM comments WHERE document_id = ? AND (id = ? OR thread = ?)",
+                (doc_id, cid, cid),
+            )
+        return cur.rowcount > 0
+
+    # ---- settings ----
+
+    def setting(self, key: str, default: str = "") -> str:
+        with self.connect() as db:
+            row = db.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
+        return row[0] if row else default
+
+    def set_setting(self, key: str, value: str) -> None:
+        with self.connect() as db:
+            db.execute(
+                "INSERT INTO settings VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (key, value),
+            )

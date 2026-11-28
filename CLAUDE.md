@@ -10,10 +10,15 @@ strategy repo). Read `docs/design.md` first.
   `amy-app.json` has `"mcp": "/mcp"`. Tools speak Markdown; `app/convert.py` edits the stored
   HTML block by block so untouched formatting survives. Keep tool results short and errors
   written as advice to the model.
-- Any AI inside the editor goes through the AI Platform's API at `AMY_AI_URL` with `AMY_AI_KEY`
-  (optional). Never load models here.
+- Writing help goes through the AI Platform's API at `AMY_AI_URL` with `AMY_AI_KEY` (optional;
+  `app/ai.py`, copied from Tavern). Never load models here.
 - Everything stored passes `files.sanitize`. Every change is a revision; edits by Amy run
   without approval for that reason, deleting asks first (`destructive=True`).
+- Comments, suggestions and image attributes are marks in the stored HTML (see
+  docs/design.md); `app/suggest.py` and `frontend/src/extensions.ts` must agree on them.
+  Anything Amy reads or exports goes through `suggest.accepted` first.
+- Live editing (`app/collab.py`): only the room's leader saves the text; changes made
+  outside the room make the leader reload. Keep the classic (no WebSocket) path working.
 - Brand: follow https://github.com/Amy-WorkspAIce/brand (tokens, fonts and logos are vendored
   in `frontend/src/brand` and `frontend/public/brand`). Name: `Amy-WorkspAIce`.
 - Checks: `ruff check . && ruff format --check . && pytest` in `backend/`; `npm run build` in

@@ -37,7 +37,9 @@ def test_protocol(client, mcp):
     tools = {t["name"]: t for t in mcp.rpc("tools/list").json()["result"]["tools"]}
     assert set(tools) == {"list_documents", "read_document", "create_document", "edit_document",
                           "replace_section", "add_to_document", "rewrite_document", "delete_document",
-                          "add_chart", "add_image"}  # fmt: skip
+                          "add_chart", "add_image", "list_comments", "add_comment", "reply_comment",
+                          "resolve_comment", "list_suggestions", "accept_suggestions",
+                          "reject_suggestions"}  # fmt: skip
     assert tools["read_document"]["annotations"]["readOnlyHint"] is True
     assert tools["edit_document"]["annotations"]["destructiveHint"] is False
     assert tools["delete_document"]["annotations"]["destructiveHint"] is True
@@ -132,7 +134,13 @@ def test_amys_edits_reach_open_editors(client, mcp):
     every = docs.events.subscribe("*")
     mcp.call("edit_document", document=doc_id, find="hi", replace="hello")
     event = one.get_nowait()
-    assert event == {"document": doc_id, "type": "changed", "version": 2, "by": "amy"}
+    assert event == {
+        "document": doc_id,
+        "type": "changed",
+        "version": 2,
+        "by": "amy",
+        "client": None,
+    }
     assert every.get_nowait()["document"] == doc_id
     docs.events.unsubscribe(doc_id, one)
     docs.events.unsubscribe("*", every)

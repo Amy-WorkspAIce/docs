@@ -80,7 +80,7 @@ export class Api {
   document = (id: string) => this.request<Doc>(`/api/documents/${id}`);
   create = (title = "Untitled", html = "") =>
     this.request<Doc>("/api/documents", { method: "POST", body: JSON.stringify({ title, html }) });
-  save = (id: string, patch: { title?: string; html?: string; base_version?: number }) =>
+  save = (id: string, patch: { title?: string; html?: string; base_version?: number; client?: string }) =>
     this.request<Saved>(`/api/documents/${id}`, { method: "PUT", body: JSON.stringify(patch) });
   trash = (id: string) => this.request<void>(`/api/documents/${id}`, { method: "DELETE" });
   untrash = (id: string) => this.request<Doc>(`/api/documents/${id}/restore`, { method: "POST" });
@@ -95,6 +95,42 @@ export class Api {
     form.append("file", file);
     return this.request<{ src: string }>("/api/images", { method: "POST", body: form });
   };
+  // Comments
+  comments = (id: string) => this.request<Thread[]>(`/api/documents/${id}/comments`);
+  addComment = (id: string, body: string, opts: { thread?: string; quote?: string } = {}) =>
+    this.request<Comment>(`/api/documents/${id}/comments`, { method: "POST", body: JSON.stringify({ body, ...opts }) });
+  resolveThread = (id: string, thread: string, resolved: boolean) =>
+    this.request<void>(`/api/documents/${id}/comments/${thread}`, { method: "PATCH", body: JSON.stringify({ resolved }) });
+  deleteComment = (id: string, comment: string) => this.request<void>(`/api/documents/${id}/comments/${comment}`, { method: "DELETE" });
+
+  // Writing help
+  settings = () => this.request<DocsSettings>("/api/settings");
+  saveSettings = (patch: Partial<DocsSettings>) => this.request<DocsSettings>("/api/settings", { method: "PUT", body: JSON.stringify(patch) });
+  aiModels = () => this.request<{ configured: boolean; models: string[]; error: string | null }>("/api/ai/models");
+  toHtml = (markdown: string) =>
+    this.request<{ html: string }>("/api/convert/html", { method: "POST", body: JSON.stringify({ markdown }) }).then((r) => r.html);
+
+  /** Stream writing help: calls onText with each piece; resolves when done. */
+  async write(body: WriteRequest, onText: (text: string) => void, signal?: AbortSignal): Promise<void> {
+    const resp = await this.raw("/api/ai/write", { method: "POST", body: JSON.stringify(body), signal });
+    const reader = resp.body!.pipeThrough(new TextDecoderStream()).getReader();
+    let buffer = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += value;
+      let end: number;
+      while ((end = buffer.indexOf("\n\n")) >= 0) {
+        const line = buffer.slice(0, end).trim();
+        buffer = buffer.slice(end + 2);
+        if (!line.startsWith("data:")) continue;
+        const ev = JSON.parse(line.slice(5));
+        if (ev.error) throw new Error(ev.error);
+        if (ev.text) onText(ev.text);
+      }
+    }
+  }
+
   importFile = (file: File) => {
     const form = new FormData();
     form.append("file", file);
@@ -129,6 +165,33 @@ export type Doc = Omit<DocSummary, "preview"> & { html: string };
 
 export type Saved = Pick<Doc, "id" | "title" | "version" | "updated_at" | "updated_by">;
 
+export type Comment = {
+  id: string;
+  document_id: string;
+  thread: string;
+  author: "you" | "amy" | string;
+  body: string;
+  quote: string;
+  created_at: number;
+  resolved_at: number | null;
+};
+
+export type Thread = {
+  id: string;
+  quote: string;
+  anchored: string | null; // the text it's on now; null if that text was removed
+  resolved_at: number | null;
+  author?: string;
+  created_at?: number;
+  comments: Comment[];
+};
+
+export type DocsSettings = { ai: boolean; ai_model: string };
+
+export type WriteAction = "improve" | "fix" | "shorter" | "longer" | "summarize" | "professional" | "friendly" | "translate" | "custom" | "continue";
+
+export type WriteRequest = { action: WriteAction; html?: string; text?: string; instruction?: string; language?: string; title?: string };
+
 export type Revision = {
   id: string;
   version: number;
@@ -139,7 +202,7 @@ export type Revision = {
   updated_at: number;
 };
 
-export type ChangeEvent = { type: "created" | "changed" | "deleted"; document: string; version?: number; by?: string };
+export type ChangeEvent = { type: "created" | "changed" | "deleted" | "comments"; document: string; version?: number; by?: string; client?: string | null };
 
 export function whoDid(by: string): string {
   return by === "amy" ? "Amy" : by === "you" ? "You" : by === "import" ? "Imported" : by;

@@ -209,8 +209,12 @@ def find_replace(html: str, find: str, replace: str, replace_all: bool = False) 
     converted; the match must be unique unless ``replace_all``. Returns (html, count)."""
     if not find:
         raise EditError("Say what text to find.")
+    from app.suggest import accepted  # (a cycle at import time)
+
     parts = blocks(html)
-    mds = [block_md(b) for b in parts]
+    # Amy reads documents with suggestions accepted, so that's the text she quotes; a block she
+    # changes takes its suggestions as accepted.
+    mds = [block_md(accepted(b)) for b in parts]
     hits = sum(md.count(find) for md in mds)
     if hits == 0:
         # Matches that span blocks: fall back to the whole document as Markdown.

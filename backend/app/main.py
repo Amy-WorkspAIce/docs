@@ -12,6 +12,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from app import __version__, routes, tools
+from app.collab import Collab
 from app.config import Settings, get_settings
 from app.db import Database
 from app.images import Images
@@ -41,6 +42,7 @@ def create_app(settings: Settings | None = None, http: httpx.AsyncClient | None 
     app.state.http = http or httpx.AsyncClient(timeout=30)
     app.state.docs = Documents(Database(settings.data_dir / "docs.db"), Events())
     app.state.images = Images(settings.data_dir / "images")
+    app.state.collab = Collab(app.state.docs, app.state.api_key)
     app.state.mcp = McpServer(
         "Docs",
         __version__,
