@@ -2,6 +2,7 @@
 name = "amy-docs"
 version = "0.3.0"
 description = "Docs: documents for Amy-WorkspAIce, that Amy can read and edit."
+license = "AGPL-3.0-or-later"
 requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.115",

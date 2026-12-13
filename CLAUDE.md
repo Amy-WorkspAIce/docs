@@ -23,4 +23,4 @@ strategy repo). Read `docs/design.md` first.
   in `frontend/src/brand` and `frontend/public/brand`). Name: `Amy-WorkspAIce`.
 - Checks: `ruff check . && ruff format --check . && pytest` in `backend/`; `npm run build` in
   `frontend/`.
-- This repo is private; its license is not decided yet. Don't add a LICENSE file.
+- License is AGPL-3.0-or-later (public repo); only add dependencies with compatible licenses.

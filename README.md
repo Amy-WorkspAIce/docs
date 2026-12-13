@@ -96,3 +96,8 @@ cd frontend && npm ci && npm run dev   # proxies /api and /mcp to :8500
 ```
 
 Design notes: [docs/design.md](docs/design.md). Decision: strategy ADR-0011.
+
+## License
+
+[AGPL-3.0-or-later](LICENSE). You may self-host, modify, and redistribute it. If you
+offer a modified version to users over a network, you must publish your changes.
