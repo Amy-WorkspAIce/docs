@@ -326,3 +326,11 @@ button.small { padding: var(--space-1) var(--space-2); font-size: 13px; }
 @media (max-width: 760px) {
   .side-panel { position: fixed; inset: auto 0 0 0; width: 100%; max-height: 60vh; border-left: none; border-top: 1px solid var(--line-strong); z-index: 22; }
 }
+
+/* ---- phones ---- */
+/* Page titles and their buttons share a row on wide screens; on narrow ones the buttons move under the title. */
+.section-head { flex-wrap: wrap; }
+@media (max-width: 760px) {
+  /* iPhone Safari zooms the whole page into any text field smaller than 16px when it gets focus. */
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not(.cell-input), textarea:not(.s-field), select { font-size: 16px; }
+}
