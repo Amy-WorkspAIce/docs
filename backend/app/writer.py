@@ -4,7 +4,7 @@ into its own formatting."""
 
 from collections.abc import AsyncIterator
 
-from app.ai import AIClient, AIError
+from amy_common.ai import AIClient, AIError
 
 ACTIONS = {
     "improve": "Improve the writing: clearer and more natural, same meaning, same language.",

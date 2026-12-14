@@ -250,7 +250,7 @@ class Database:
 
     def image_names(self) -> set[str]:
         """Every stored image any document or revision (trash included) points to."""
-        from app.images import names_in
+        from amy_common.images import names_in
 
         found: set[str] = set()
         with self.connect() as db:

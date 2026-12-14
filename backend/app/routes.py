@@ -5,6 +5,8 @@ import json
 import re
 from typing import Literal
 
+from amy_common.ai import AIClient, AIError
+from amy_common.images import TYPES, ImageError, Images
 from fastapi import (
     APIRouter,
     Depends,
@@ -19,9 +21,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response, StreamingRes
 from pydantic import BaseModel, Field
 
 from app import __version__, convert, files, suggest, writer
-from app.ai import AIClient, AIError
 from app.db import Conflict
-from app.images import TYPES, ImageError, Images
 from app.security import require_api_key
 from app.service import ALL, Documents
 
@@ -368,7 +368,7 @@ async def html_to_markdown(body: Html) -> dict:
 
 def _ai(request: Request) -> AIClient:
     s = request.app.state.settings
-    return AIClient(s.ai_url, s.ai_key, request.app.state.http)
+    return AIClient(s.ai_url, s.ai_key, request.app.state.http, app="Docs")
 
 
 async def _model(request: Request, ai: AIClient) -> str:

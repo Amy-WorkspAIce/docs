@@ -6,6 +6,8 @@ import logging
 from contextlib import asynccontextmanager
 
 import httpx
+from amy_common.images import Images
+from amy_common.mcp import McpServer
 from fastapi import FastAPI
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
@@ -15,8 +17,6 @@ from app import __version__, routes, tools
 from app.collab import Collab
 from app.config import Settings, get_settings
 from app.db import Database
-from app.images import Images
-from app.mcp import McpServer
 from app.security import load_or_create_api_key
 from app.service import Documents, Events
 

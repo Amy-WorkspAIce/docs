@@ -6,13 +6,13 @@ import io
 import re
 from html import escape
 
+from amy_common.images import SRC, ImageError, Images
 from bs4 import BeautifulSoup, NavigableString, Tag
 from docx import Document as DocxDocument
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.shared import Inches, Pt, RGBColor
 
 from app import convert, suggest
-from app.images import SRC, ImageError, Images
 
 # What documents may contain: the editor's formatting, nothing that runs or loads.
 ALLOWED = {
