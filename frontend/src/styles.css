@@ -334,3 +334,8 @@ button.small { padding: var(--space-1) var(--space-2); font-size: 13px; }
   /* iPhone Safari zooms the whole page into any text field smaller than 16px when it gets focus. */
   input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not(.cell-input), textarea:not(.s-field), select { font-size: 16px; }
 }
+
+/* ---- suite theme: the hoster's own logo or name ---- */
+.brand-custom { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.brand-logo.custom { display: block; max-height: 28px; max-width: 180px; object-fit: contain; }
+.brand-name { font: var(--type-h2); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

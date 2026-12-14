@@ -11,9 +11,17 @@
     <script>
       // Apply the saved theme before first paint (dark by default; "system" follows the OS).
       try {
-        var t = localStorage.getItem("amy.docs.theme") || "dark";
+        // The suite theme from the hub (cached by src/suite/theme.tsx), else this app's own setting.
+        var s = localStorage.getItem("amy.suite.hub") && JSON.parse(localStorage.getItem("amy.suite.theme") || "null");
+        var t = s ? s.theme.mode : localStorage.getItem("amy.docs.theme") || "dark";
         if (t === "system") document.documentElement.removeAttribute("data-theme");
         else document.documentElement.setAttribute("data-theme", t);
+        if (s && s.css) {
+          var st = document.createElement("style");
+          st.id = "amy-suite-theme";
+          st.textContent = s.css;
+          document.documentElement.appendChild(st); // after <head>: wins over the app's CSS
+        }
       } catch (e) {}
     </script>
   </head>
