@@ -22,6 +22,7 @@ from pydantic import BaseModel, Field
 
 from app import __version__, convert, files, suggest, writer
 from app.access import Access, AccessError, Actor
+from app.confluence_import import MAX_ZIP_BYTES, ConfluenceError
 from app.db import Conflict
 from app.security import require_api_key
 from app.service import ALL, DocsError, Documents
@@ -545,6 +546,118 @@ async def image(request: Request, name: str) -> FileResponse:
             "Content-Security-Policy": "default-src 'none'",
         },
     )
+
+
+@public.get("/files/{aid}/{name}")
+async def attached_file(request: Request, aid: str, name: str) -> FileResponse:
+    """An attached file (links in a page can't send the key: the random id is the key). Always
+    a download, never shown as a page."""
+    store = request.app.state.attachments
+    row, path = store.get(aid), store.path(aid)
+    if row is None or path is None:
+        raise HTTPException(404, "No such file")
+    return FileResponse(
+        path, media_type="application/octet-stream", filename=row["name"],
+        content_disposition_type="attachment",
+        headers={"Cache-Control": "private, max-age=31536000, immutable",
+                 "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox"},
+    )  # fmt: skip
+
+
+# ---- import from Confluence (AMY-122) ----
+
+
+class ConfluenceSite(BaseModel):
+    site: str = Field(max_length=200)
+    email: str = Field(max_length=200)
+    token: str = Field(max_length=500)
+
+
+class ConfluencePick(BaseModel):
+    confluence: str = Field(max_length=255)  # the Confluence space key
+    key: str = Field(default="", max_length=10)  # the Docs space key
+    name: str = Field(default="", max_length=120)
+
+
+class ConfluenceImport(BaseModel):
+    cloud: ConfluenceSite | None = None
+    file: str | None = Field(default=None, max_length=40)  # from POST .../zip
+    spaces: list[ConfluencePick] = Field(max_length=200)
+
+
+def _importer(request: Request):
+    actor = _actor(request)
+    if actor.bot:
+        raise HTTPException(403, "Bots can't import; ask a person to.")
+    return request.app.state.confluence
+
+
+def _confluence(fn, *args, **kwargs):
+    try:
+        return fn(*args, **kwargs)
+    except ConfluenceError as exc:
+        raise HTTPException(400, str(exc)) from None
+
+
+@router.post("/import/confluence/spaces")
+async def confluence_spaces(request: Request, body: ConfluenceSite) -> dict:
+    """The spaces on a Confluence Cloud site, each with the Docs key it would get. The token
+    is used for this call only."""
+    imp = _importer(request)
+    try:
+        return await imp.preview_cloud(body.site, body.email, body.token)
+    except ConfluenceError as exc:
+        raise HTTPException(400, str(exc)) from None
+
+
+@router.post("/import/confluence/zip")
+async def confluence_zip(request: Request, file: UploadFile = File(...)) -> dict:  # noqa: B008
+    """Read a space's HTML export (multipart "file", a zip): the space in it. Import it with
+    POST /api/import/confluence and the returned "file" within an hour."""
+    imp = _importer(request)
+    sid, path = imp.new_upload()
+    size = 0
+    with path.open("wb") as out:
+        while chunk := await file.read(1 << 20):
+            size += len(chunk)
+            if size > MAX_ZIP_BYTES:
+                out.close()
+                path.unlink(missing_ok=True)
+                raise HTTPException(400, "That export is over 2 GB; export one space at a time.")
+            out.write(chunk)
+    return await asyncio.to_thread(_confluence, imp.stage_zip, sid, path, _by(request))
+
+
+@router.post("/import/confluence", status_code=202)
+async def confluence_import(request: Request, body: ConfluenceImport) -> dict:
+    """Start importing; follow it with GET /api/import/confluence/{id}."""
+    imp = _importer(request)
+    if (body.cloud is None) == (body.file is None):
+        raise HTTPException(400, 'Give either "cloud" (site, email, token) or an export "file".')
+    actor = _actor(request)
+    owner = request.app.state.identity.owner() if actor.service else actor.username
+    job = _confluence(imp.start, _by(request), owner, [p.model_dump() for p in body.spaces],
+                      cloud=body.cloud.model_dump() if body.cloud else None,
+                      file=body.file)  # fmt: skip
+    return job.public()
+
+
+@router.get("/import/confluence/{jid}")
+async def confluence_job(request: Request, jid: str) -> dict:
+    job = request.app.state.confluence.job(jid)
+    if job is None or (job.by != _by(request) and not _actor(request).admin):
+        raise HTTPException(404, "No such import.")
+    return job.public()
+
+
+@router.get("/confluence/pages/{page_id}")
+async def confluence_page(request: Request, page_id: str) -> dict:
+    """The Docs page a Confluence page id was imported into (for old Confluence links)."""
+    doc_id = request.app.state.confluence.resolve(page_id)
+    doc = _docs(request).db.get(doc_id) if doc_id else None
+    if doc is None or not _docs(request).can_see(doc):
+        raise HTTPException(404, "No page here came from that Confluence page.")
+    return {"id": doc_id}
 
 
 # ---- comments ----

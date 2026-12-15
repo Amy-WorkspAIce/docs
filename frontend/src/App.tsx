@@ -16,10 +16,16 @@ export type Route =
   | { view: "doc"; id: string }
   | { view: "space"; key: string }
   | { view: "shared" }
+  | { view: "confluence"; page: string } // an old Confluence link
   | { view: "settings" };
 
 /** Routes are real paths (/d/<id>), so a document's address can be bookmarked or shared. */
-function parse(path: string): Route {
+function parse(path: string, search = ""): Route {
+  // Confluence's addresses, for links from before the move (AMY-122).
+  const conf = /\/(?:wiki\/)?spaces\/[^/]+\/pages\/(?:edit-v2\/)?(\d+)/.exec(path);
+  if (conf) return { view: "confluence", page: conf[1] };
+  const viewpage = path.endsWith("/viewpage.action") && new URLSearchParams(search).get("pageId");
+  if (viewpage) return { view: "confluence", page: viewpage };
   const doc = /^\/d\/([\w-]+)/.exec(path);
   if (doc) return { view: "doc", id: doc[1] };
   const space = /^\/s\/([\w-]+)/.exec(path);
@@ -31,13 +37,14 @@ function parse(path: string): Route {
 }
 
 function pathOf(r: Route): string {
+  if (r.view === "confluence") return `/wiki/pages/${r.page}`;
   return r.view === "doc" ? `/d/${r.id}` : r.view === "space" ? `/s/${r.key}` : r.view === "documents" ? "/" : `/${r.view}`;
 }
 
 export function App({ signInError = "" }: { signInError?: string }) {
   const [key, setKey] = useState(getApiKey);
   const api = useMemo(() => new Api(key), [key]);
-  const [route, setRoute] = useState<Route>(() => parse(location.pathname));
+  const [route, setRoute] = useState<Route>(() => parse(location.pathname, location.search));
   const [error, setError] = useState(signInError);
   const [me, setMe] = useState<Me | null>(null);
   const [spaces, setSpaces] = useState<Space[]>([]);
@@ -51,7 +58,7 @@ export function App({ signInError = "" }: { signInError?: string }) {
       .then((r) => r.json())
       .then((h) => setVersion(h.version ?? ""))
       .catch(() => {});
-    const onPop = () => setRoute(parse(location.pathname));
+    const onPop = () => setRoute(parse(location.pathname, location.search));
     addEventListener("popstate", onPop);
     return () => removeEventListener("popstate", onPop);
   }, []);
@@ -174,8 +181,34 @@ export function App({ signInError = "" }: { signInError?: string }) {
         {route.view === "doc" && <EditorView key={route.id} api={api} id={route.id} onError={onError} go={go} onSpace={setDocSpace} />}
         {route.view === "space" && <SpaceView key={route.key} api={api} spaceKey={route.key} onError={onError} go={go} />}
         {route.view === "shared" && <SharedView api={api} onError={onError} go={go} />}
+        {route.view === "confluence" && <ConfluenceLink api={api} page={route.page} go={go} />}
         {route.view === "settings" && <SettingsView api={api} me={me} onSignOut={logout} />}
       </div>
+    </div>
+  );
+}
+
+/** An old Confluence link: open the page it was imported into. */
+function ConfluenceLink({ api, page, go }: { api: Api; page: string; go: (r: Route, replace?: boolean) => void }) {
+  const [missing, setMissing] = useState(false);
+  useEffect(() => {
+    api
+      .confluencePage(page)
+      .then((r) => go({ view: "doc", id: r.id }, true))
+      .catch(() => setMissing(true));
+  }, [api, page, go]);
+  return (
+    <div className="page">
+      {missing ? (
+        <div className="empty">
+          <h2>Not here</h2>
+          <p className="muted">
+            That's a link to Confluence page {page}. No page here was imported from it, or it isn't shared with you.
+          </p>
+        </div>
+      ) : (
+        <p className="muted">Finding the page…</p>
+      )}
     </div>
   );
 }

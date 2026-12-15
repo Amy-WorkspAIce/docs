@@ -5,7 +5,20 @@ or Google Docs that **Amy can work in**. Ask in chat ("write a project brief", "
 section to my Q3 plan", "what did I decide in the offsite notes?") and Amy finds, reads, writes
 and edits your documents. Every change, yours or Amy's, is kept in the document's history.
 
-## Features (v0.5)
+## Features (v0.6)
+
+- **Import from Confluence** (Settings): from Confluence Cloud (site, email and an API token,
+  used only while the import runs) or a space's HTML export (zip, also from Server and Data
+  Center). Each space comes in as a space here with its page tree in the same order, page
+  content (panels, code, expand sections, status, task lists, tables), pictures, attached
+  files, links between pages, comments (inline ones on their text), authors and dates.
+  Confluence links keep working: `/wiki/spaces/…/pages/123/…` and
+  `/pages/viewpage.action?pageId=123` on Docs' address open the imported page. Pages that had
+  view restrictions are listed when it's done. Running it again picks up where it stopped.
+  Left out: page history, labels, restrictions, watchers; macros with no equivalent here
+  (Jira lists, roadmaps) become a note saying what was there.
+- **Attached files** (PDFs, spreadsheets…) are linked from pages and always download.
+- **Links between pages**: Ctrl/Cmd+click a link while editing (a plain click when reading).
 
 - **A wiki, like Confluence**: pages live in **spaces** (a team or a topic, with a short key
   like `ENG`), nested in a **page tree** in the sidebar. Drag a page onto another to put it
@@ -102,6 +115,12 @@ bot: the spaces it's scoped to). Spaces are named by key or id.
 | GET | `/api/documents/{id}/export?format=md\|html\|docx` | Download. |
 | POST | `/api/import[?space=&parent=]` | Multipart `file`: .docx, .md, .html, .txt. |
 | POST | `/api/images` | Multipart `file` (PNG, JPEG, GIF, WebP): `{src}` to use in a document. |
+| POST | `/api/import/confluence/spaces` | `{site, email, token}`: the Cloud site's spaces, with the key each would get here. |
+| POST | `/api/import/confluence/zip` | Multipart `file`: a space's HTML export; returns a `file` to import within an hour. |
+| POST | `/api/import/confluence` | `{cloud: {site, email, token}` or `file`, `spaces: [{confluence, key}]}`: starts the import (202). |
+| GET | `/api/import/confluence/{id}` | Its progress and summary (spaces, restricted pages, names kept as written, notes). |
+| GET | `/api/confluence/pages/{page id}` | The Docs page a Confluence page was imported into: `{id}`. |
+| GET | `/files/{id}/{name}` | An attached file (a download). No key needed: the random id is the key. |
 | GET | `/images/{name}` | A stored image. No key needed (an `<img>` can't send one): the random name is the key. |
 | GET/POST | `/api/documents/{id}/comments` | Threads (with the text each is on), or add a comment (`{body, quote?}` starts a thread, `{body, thread}` replies). |
 | PATCH | `/api/documents/{id}/comments/{thread}` | `{resolved}`. |

@@ -133,6 +133,13 @@ function DocEditor({ api, id, onError, go, onSpace, session, onReconnect }: Prop
   const insertImages = useRef<(files: File[], at?: number) => Promise<void>>(async () => {});
   const abort = useRef<AbortController | null>(null);
   const onClickThread = useRef<(pos: number) => void>(() => {});
+  const onLink = useRef<(href: string, newTab: boolean) => void>(() => {});
+  onLink.current = (href, newTab) => {
+    const page = /^\/d\/([\w-]+)/.exec(href);
+    if (page && !newTab) go({ view: "doc", id: page[1] });
+    else if (href.startsWith("#")) document.getElementById(href.slice(1))?.scrollIntoView();
+    else window.open(href, "_blank", "noopener,noreferrer");
+  };
   const lastAi = useRef<{ action: WriteAction; extra: { instruction?: string; language?: string } } | null>(null);
 
   const extensions = useMemo(
@@ -176,7 +183,14 @@ function DocEditor({ api, id, onError, go, onSpace, session, onReconnect }: Prop
         void insertImages.current(found, at);
         return true;
       },
-      handleClick: (_view, pos) => {
+      handleClick: (view, pos, event) => {
+        // Links: Ctrl/Cmd+click opens them while editing; a plain click does for viewers.
+        const a = (event.target as HTMLElement | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
+        if (a && (event.ctrlKey || event.metaKey || !view.editable)) {
+          event.preventDefault();
+          onLink.current(a.getAttribute("href") ?? "", event.shiftKey);
+          return true;
+        }
         onClickThread.current(pos);
         return false;
       },

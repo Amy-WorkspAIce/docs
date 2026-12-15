@@ -45,6 +45,13 @@ DROP = {"script", "style", "iframe", "object", "embed", "form", "input", "button
         "noscript", "template", "head", "title", "meta", "link"}  # fmt: skip
 
 
+# Links within Docs: another page, an attached file, a stored picture.
+LOCAL_LINK = re.compile(
+    r"^(/d/[\w-]{1,40}(#[\w-]*)?|/files/[0-9a-f]{32}/[^/?#\s\"'<>]{1,255}"
+    r"|/images/[0-9a-f]{32}\.(png|jpg|gif|webp))$"
+)
+
+
 def sanitize(html: str) -> str:
     """Keep the editor's formatting; drop scripts, event handlers, styles that do more than
     color and alignment, and links that aren't http(s), mailto or in-page."""
@@ -67,7 +74,7 @@ def sanitize(html: str) -> str:
                 del tag["style"]
         if tag.name == "a":
             href = str(tag.get("href") or "").strip()
-            if not re.match(r"^(https?:|mailto:|#)", href, re.I):
+            if not (re.match(r"^(https?:|mailto:|#)", href, re.I) or LOCAL_LINK.match(href)):
                 del tag["href"]
             tag["rel"] = "noopener noreferrer nofollow"
         if tag.name == "img":

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { getPref, setPref, type Api, type Me, type SystemInfo } from "../api";
 import { SuiteThemeNote, useSuiteTheme } from "../suite/theme";
 import { myName } from "./EditorView";
+import { ConfluenceImport } from "./ConfluenceImport";
 import { ServiceKeys } from "./ServiceKeys";
 
 type Theme = "dark" | "light" | "system";
@@ -109,6 +110,8 @@ export function SettingsView({ api, me, onSignOut }: { api: Api; me: Me | null; 
       )}
 
       {(!me || me.service || me.role === "admin") && <ServiceKeys api={api} />}
+
+      {(!me || me.role !== "bot") && <ConfluenceImport api={api} />}
 
       <section className="card setting">
         <h2>Appearance</h2>

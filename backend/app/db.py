@@ -162,12 +162,12 @@ class Database:
 
     def create(self, title: str, html: str, text: str, author: str = "you", note: str = "",
                space_id: str | None = None, parent_id: str | None = None,
-               position: float | None = None) -> dict:  # fmt: skip
+               position: float | None = None, doc_id: str | None = None) -> dict:  # fmt: skip
         now = time.time()
         if position is None:
             position = self.end_position(space_id, parent_id)
         doc = {
-            "id": new_id(),
+            "id": doc_id or new_id(),
             "title": title,
             "html": html,
             "text": text,
@@ -459,11 +459,13 @@ class Database:
         return [dict(r) for r in rows]
 
     def add_comment(self, doc_id: str, author: str, body: str, thread: str | None = None,
-                    quote: str = "", cid: str | None = None) -> dict:  # fmt: skip
-        now = time.time()
+                    quote: str = "", cid: str | None = None, at: float | None = None,
+                    resolved_at: float | None = None) -> dict:  # fmt: skip
+        now = at or time.time()
         cid = cid or new_id()
         row = {"id": cid, "document_id": doc_id, "thread": thread or cid, "author": author,
-               "body": body, "quote": quote[:500], "created_at": now, "resolved_at": None}  # fmt: skip
+               "body": body, "quote": quote[:500], "created_at": now,
+               "resolved_at": resolved_at}  # fmt: skip
         with self.connect() as db:
             db.execute(
                 "INSERT INTO comments VALUES (:id, :document_id, :thread, :author, :body, :quote, "

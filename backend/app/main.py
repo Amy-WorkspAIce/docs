@@ -17,8 +17,10 @@ from fastapi.staticfiles import StaticFiles
 
 from app import __version__, export, routes, tools
 from app.access import Access
+from app.attachments import Attachments
 from app.collab import Collab
 from app.config import Settings, get_settings
+from app.confluence_import import Importer
 from app.db import Database
 from app.security import load_or_create_api_key
 from app.service import Documents, Events
@@ -51,6 +53,9 @@ def create_app(settings: Settings | None = None, http: httpx.AsyncClient | None 
     app.state.docs = Documents(db, Events(), app.state.access)
     app.state.docs.ensure_default()
     app.state.images = Images(settings.data_dir / "images")
+    app.state.attachments = Attachments(settings.data_dir / "attachments", db.connect)
+    app.state.confluence = Importer(app.state.docs, app.state.images, app.state.attachments,
+                                    app.state.identity, settings.data_dir / "imports")  # fmt: skip
     app.state.collab = Collab(app.state.docs, app.state.api_key, app.state.identity)
     app.state.mcp = McpServer(
         "Docs",

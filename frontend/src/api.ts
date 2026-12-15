@@ -188,6 +188,18 @@ export class Api {
     return this.request<Doc>(`/api/import${space ? `?space=${encodeURIComponent(space)}` : ""}`, { method: "POST", body: form });
   };
 
+  // Import from Confluence
+  confluenceSpaces = (site: ConfluenceSite) => this.send<ConfluencePreview>("POST", "/api/import/confluence/spaces", site);
+  confluenceZip = (file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    return this.request<ConfluencePreview>("/api/import/confluence/zip", { method: "POST", body: form });
+  };
+  startConfluenceImport = (body: { cloud?: ConfluenceSite; file?: string; spaces: { confluence: string; key: string }[] }) =>
+    this.send<ConfluenceJob>("POST", "/api/import/confluence", body);
+  confluenceJob = (id: string) => this.request<ConfluenceJob>(`/api/import/confluence/${id}`);
+  confluencePage = (pageId: string) => this.request<{ id: string }>(`/api/confluence/pages/${encodeURIComponent(pageId)}`);
+
   /** Download an export through fetch (it needs the key header), then save it. */
   async download(id: string, format: "md" | "html" | "docx") {
     const resp = await this.raw(`/api/documents/${id}/export?format=${format}`);
@@ -321,3 +333,22 @@ export function ago(ts: number): string {
   if (s < 7 * 86400) return `${Math.floor(s / 86400)} days ago`;
   return new Date(ts * 1000).toLocaleDateString();
 }
+
+export type ConfluenceSite = { site: string; email: string; token: string };
+export type ConfluencePreview = {
+  source: string;
+  file?: string;
+  spaces: { key: string; name: string; pages?: number; personal?: boolean; suggested: string; resume: boolean }[];
+};
+export type ConfluenceJob = {
+  id: string;
+  state: "running" | "done" | "failed";
+  step: string;
+  done: number;
+  total: number;
+  spaces: { confluence: string; key: string; name: string; imported: number; skipped: number }[];
+  restricted: { space: string; title: string; id: string }[];
+  warnings: string[];
+  kept_names: string[];
+  error: string;
+};
