@@ -339,3 +339,69 @@ button.small { padding: var(--space-1) var(--space-2); font-size: 13px; }
 .brand-custom { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .brand-logo.custom { display: block; max-height: 28px; max-width: 180px; object-fit: contain; }
 .brand-name { font: var(--type-h2); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Spaces and the page tree (v0.5) */
+.space-nav { margin-top: var(--space-4); display: flex; flex-direction: column; gap: 2px; min-height: 0; overflow-y: auto; }
+.tree-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-1) var(--space-2); }
+.tree-head a { color: var(--ink); text-decoration: none; display: inline-flex; align-items: center; gap: var(--space-2); font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.space-link { justify-content: flex-start; gap: var(--space-2); background: none; border: none; padding: var(--space-2) var(--space-3); color: var(--ink-muted); text-align: left; }
+.space-link:hover { color: var(--ink); }
+.space-tree { border-left: 2px solid var(--magenta); margin: 2px 0; padding-bottom: var(--space-1); }
+.tree, .tree ul { list-style: none; margin: 0; padding: 0; }
+.tree-row { display: flex; align-items: center; gap: 2px; padding-right: var(--space-1); min-height: 28px; border-top: 2px solid transparent; border-bottom: 2px solid transparent; }
+.tree-row:hover { background: var(--night-100, var(--line)); }
+.tree-row.active { background: var(--magenta-soft); }
+.tree-row.active .tree-title { color: var(--ink); font-weight: 600; }
+.tree-row.drop-before { border-top-color: var(--magenta); }
+.tree-row.drop-after { border-bottom-color: var(--magenta); }
+.tree-row.drop-inside { outline: 1px dashed var(--magenta); outline-offset: -1px; }
+.tree-fold { background: none; border: none; padding: 2px; color: var(--ink-faint); flex: none; transition: transform 0.1s; }
+.tree-fold.open { transform: rotate(90deg); }
+.tree-fold.empty { visibility: hidden; }
+.tree-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-muted); text-decoration: none; font-size: 13px; padding: 4px 0; }
+.tree-add { background: none; border: none; padding: 2px; color: var(--ink-faint); opacity: 0; flex: none; }
+.tree-row:hover .tree-add, .tree-row:focus-within .tree-add, .tree-add.always { opacity: 1; }
+.tree-add:hover { color: var(--magenta); }
+.tree-note { padding: var(--space-1) var(--space-3); margin: 0; }
+@media (hover: none) { .tree-add { opacity: 1; } }
+
+.crumbs { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1); font-size: 13px; min-width: 0; }
+.crumb { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--ink-faint); }
+.crumb a { color: var(--ink-muted); text-decoration: none; max-width: 16em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.crumb a:hover { color: var(--ink); text-decoration: underline; }
+.child-pages { margin-top: var(--space-6); padding-top: var(--space-3); border-top: 1px solid var(--line); }
+.child-pages ul { list-style: none; margin: var(--space-2) 0; padding: 0; display: grid; gap: var(--space-1); }
+.child-pages li { display: flex; align-items: center; gap: var(--space-2); }
+
+.space-key { font-family: var(--font-mono); font-size: 12px; padding: 0 var(--space-1); border: 1px solid var(--line-strong); color: var(--cyan); }
+.space-about { max-width: 70ch; white-space: pre-wrap; }
+.space-settings { display: grid; gap: var(--space-3); margin-bottom: var(--space-4); max-width: 560px; }
+.space-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: var(--space-6); margin-top: var(--space-4); }
+.space-pages { list-style: none; margin: var(--space-2) 0 0; padding: 0; border-top: 1px solid var(--line); }
+.space-pages li { padding: var(--space-2) 0; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+
+/* Sharing and service keys (v0.5) */
+.share-dialog { width: min(460px, calc(100vw - 32px)); }
+.share-head { display: flex; align-items: center; justify-content: space-between; }
+.share-list { list-style: none; margin: var(--space-3) 0; padding: 0; display: grid; gap: var(--space-2); }
+.share-list li { display: flex; align-items: center; gap: var(--space-2); }
+.share-list select, .share-add select, .share-everyone select { width: auto; }
+.share-name { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+.avatar { width: 24px; height: 24px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: var(--night-200, var(--line)); color: var(--cyan); font-family: var(--font-mono); font-size: 12px; flex: none; }
+.share-add { display: flex; gap: var(--space-2); margin-top: var(--space-2); }
+.share-add input { flex: 1; min-width: 0; }
+.share-everyone { display: flex; align-items: center; gap: var(--space-2); margin-top: var(--space-3); font-size: 13px; }
+.share-everyone select { margin-left: auto; }
+.shared-page section { margin-bottom: var(--space-6); }
+.shared-list { list-style: none; margin: var(--space-2) 0 0; padding: 0; border-top: 1px solid var(--line); }
+.shared-list li { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); padding: var(--space-2) 0; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.secret-row { flex-wrap: wrap; gap: var(--space-2); }
+.secret-row code { overflow-wrap: anywhere; }
+.service-key-form { display: grid; gap: var(--space-3); margin: var(--space-3) 0; }
+.service-key-form label { display: grid; gap: 4px; }
+.chip-picks { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.chip-picks .chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid var(--line-strong, var(--line)); cursor: pointer; font-size: 13px; }
+.chip-picks .chip.on { border-color: var(--magenta); }
+.chip-picks .chip input { margin: 0; }
+.service-keys { list-style: none; margin: var(--space-3) 0 0; padding: 0; }
+.service-keys li { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); padding: var(--space-2) 0; border-top: 1px solid var(--line); }

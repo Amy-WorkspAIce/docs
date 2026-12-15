@@ -5,7 +5,7 @@
 import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate, removeAwarenessStates } from "y-protocols/awareness";
 import * as Y from "yjs";
 
-export type Welcome = { client: string; leader: boolean; seed: boolean; seeded: boolean; version: number };
+export type Welcome = { client: string; leader: boolean; seed: boolean; seeded: boolean; version: number; readonly?: boolean };
 export type CollabUser = { name: string; color: string };
 
 const DOC_UPDATE = 0;

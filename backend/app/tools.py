@@ -16,11 +16,14 @@ from amy_common.images import MAX_BYTES, ImageError, Images
 from amy_common.mcp import McpTool, ToolFailed
 
 from app import convert, suggest
+from app.access import AccessError, current
 from app.db import Conflict
-from app.service import Documents
+from app.service import DocsError, Documents
 
 INSTRUCTIONS = (
-    "The user's documents (rich text, like Word or Google Docs). Find them with "
+    "The user's documents (rich text, like Word or Google Docs), kept as pages in spaces (like "
+    "a wiki: a team's, a project's, the user's own), each page possibly under another. See the "
+    "spaces with list_spaces and a space's page tree with read_space. Find documents with "
     "list_documents, read them as Markdown with read_document, and change them with the editing "
     "tools: they edit just the part you name, keep the rest as it was, and save every change "
     "as a revision the user can undo. Prefer small edits (edit_document, replace_section, "
@@ -66,11 +69,15 @@ WHERE = {
 
 
 def tools(docs: Documents, images: Images, http: Callable[[], httpx.AsyncClient]) -> list[McpTool]:
+    def who() -> str:
+        """Amy for the API key (chat); a bot's or person's own name otherwise."""
+        return "amy" if current().service else docs.by()
+
     def get(args: dict) -> dict:
         ref = str(args.get("document") or "")
         doc = docs.find(ref)
         if doc is None:
-            recent = ", ".join(f'"{d["title"]}"' for d in docs.db.list_documents(limit=8))
+            recent = ", ".join(f'"{d["title"]}"' for d in docs.listing(limit=8))
             raise ToolFailed(
                 f'No document "{ref}". Use list_documents to find it'
                 + (f" (recent: {recent})." if recent else "; there are no documents yet.")
@@ -79,6 +86,7 @@ def tools(docs: Documents, images: Images, http: Callable[[], httpx.AsyncClient]
 
     def change(doc: dict, html: str, note: str, title: str | None = None,
                suggestion: bool = False) -> str:  # fmt: skip
+        docs.need(doc, "editor")
         sid = None
         if suggestion:
             html, sid = suggest.as_suggestion(doc["html"], html)
@@ -90,7 +98,7 @@ def tools(docs: Documents, images: Images, http: Callable[[], httpx.AsyncClient]
                 doc["id"],
                 html=html,
                 title=title,
-                author="amy",
+                author=who(),
                 note=note,
                 base_version=doc["version"],
                 new_revision=True,
@@ -109,13 +117,16 @@ def tools(docs: Documents, images: Images, http: Callable[[], httpx.AsyncClient]
 
     async def list_documents(args: dict) -> str:
         query = str(args.get("query") or "").strip()
-        found = docs.db.search(query, limit=25) if query else docs.db.list_documents(limit=25)
+        found = docs.listing(query, space=str(args.get("space") or "") or None, limit=25)
+        spaces = {sp["id"]: sp["key"] for sp in docs.spaces()}
         if not found:
             return "No documents match." if query else "There are no documents yet."
         lines = []
         for d in found:
             when, who = _ago(d["updated_at"]), _who(d["updated_by"])
-            line = f'- "{d["title"]}" (id {d["id"]}), updated {when} by {who}'
+            where = spaces.get(d.get("space_id") or "", "")
+            inside = f", in {where}" if where else ""
+            line = f'- "{d["title"]}" (id {d["id"]}{inside}), updated {when} by {who}'
             text = d.get("text") or d.get("preview") or ""
             if query and text:
                 at = text.lower().find(query.split()[0].lower())
@@ -133,8 +144,14 @@ def tools(docs: Documents, images: Images, http: Callable[[], httpx.AsyncClient]
         except convert.EditError as exc:
             raise edit_error(exc) from exc
         outline = convert.headings(html)
+        place = docs.place_of(doc)
+        trail = [place["space"]["key"]] if place["space"] else []
+        trail += [a["title"] for a in place["ancestors"]]
+        under = ", ".join(c["title"] for c in place["children"])
         head = [
             f"Title: {doc['title']}",
+            *([f"In: {' › '.join(trail)}"] if trail else []),
+            *([f"Pages under it: {under}"] if under else []),
             f"Id: {doc['id']} · version {doc['version']} · updated {_ago(doc['updated_at'])} "
             f"by {_who(doc['updated_by'])}",
         ]
@@ -159,8 +176,12 @@ def tools(docs: Documents, images: Images, http: Callable[[], httpx.AsyncClient]
 
     async def create_document(args: dict) -> str:
         title = str(args.get("title") or "").strip()
-        doc = docs.create(title, convert.to_html(str(args.get("content") or "")), "amy", "Created")
-        return f'Created "{doc["title"]}" (id {doc["id"]}).'
+        html = convert.to_html(str(args.get("content") or ""))
+        parent = page_ref(args)
+        space = str(args.get("space") or "") or None
+        doc = docs.create(title, html, who(), "Created", space=space, parent=parent)
+        sp = docs.db.space(doc["space_id"])
+        return f'Created "{doc["title"]}" (id {doc["id"]}) in {sp["key"] if sp else "?"}.'
 
     async def edit_document(args: dict) -> str:
         doc = get(args)
@@ -311,9 +332,10 @@ def tools(docs: Documents, images: Images, http: Callable[[], httpx.AsyncClient]
             html = suggest.anchor(doc["html"], quote, thread)
         except suggest.QuoteNotFound as exc:
             raise ToolFailed(str(exc)) from exc
-        docs.db.add_comment(doc["id"], "amy", body, None, quote, cid=thread)
+        docs.need(doc, "editor")  # the comment's highlight is an edit
+        docs.db.add_comment(doc["id"], who(), body, None, quote, cid=thread)
         change(doc, html, f'Commented on "{quote[:60]}".')
-        docs.events.publish(doc["id"], {"type": "comments", "by": "amy"})
+        docs.events.publish(doc["id"], {"type": "comments", "by": who()})
         return f'Added comment thread {thread} on "{quote[:80]}".'
 
     async def reply_comment(args: dict) -> str:
@@ -322,16 +344,17 @@ def tools(docs: Documents, images: Images, http: Callable[[], httpx.AsyncClient]
         body = str(args.get("text") or "").strip()
         if not body:
             raise ToolFailed("Write the reply's text.")
-        docs.db.add_comment(doc["id"], "amy", body, root["id"])
-        docs.events.publish(doc["id"], {"type": "comments", "by": "amy"})
+        docs.db.add_comment(doc["id"], who(), body, root["id"])
+        docs.events.publish(doc["id"], {"type": "comments", "by": who()})
         return f"Replied in thread {root['id']}."
 
     async def resolve_comment(args: dict) -> str:
         doc = get(args)
         root = thread_of(doc, str(args.get("thread") or ""))
         resolved = args.get("resolved", True) is not False
+        docs.need(doc, "editor")
         docs.db.resolve_thread(doc["id"], root["id"], resolved)
-        docs.events.publish(doc["id"], {"type": "comments", "by": "amy"})
+        docs.events.publish(doc["id"], {"type": "comments", "by": who()})
         return f"{'Resolved' if resolved else 'Reopened'} thread {root['id']}."
 
     # ---- suggestions ----
@@ -378,17 +401,89 @@ def tools(docs: Documents, images: Images, http: Callable[[], httpx.AsyncClient]
 
     async def delete_document(args: dict) -> str:
         doc = get(args)
-        docs.trash(doc["id"])
-        return f'Moved "{doc["title"]}" to the trash (the user can restore it for 30 days).'
+        ids = docs.trash(doc["id"])
+        under = f" with the {len(ids) - 1} page(s) under it" if len(ids) > 1 else ""
+        return f'Moved "{doc["title"]}"{under} to the trash (it can be restored for 30 days).'
 
-    return [
+    # ---- spaces and the page tree ----
+
+    def page_ref(args: dict) -> str | None:
+        ref = str(args.get("parent") or "").strip()
+        if not ref:
+            return None
+        found = docs.find(ref)
+        if found is None:
+            raise ToolFailed(f'No document "{ref}" to put it under.')
+        return found["id"]
+
+    async def list_spaces(args: dict) -> str:
+        found = docs.spaces()
+        if not found:
+            return "There are no spaces yet."
+        lines = []
+        for sp in found:
+            mine = " (the user's own)" if sp["personal"] else ""
+            about = f" — {sp['description'][:120]}" if sp["description"] else ""
+            lines.append(f"- {sp['key']}: {sp['name']}{mine}, your role {sp['role']}{about}")
+        return "\n".join(lines)
+
+    async def read_space(args: dict) -> str:
+        t = docs.tree(str(args.get("space") or ""))
+        sp, pages = t["space"], t["pages"]
+        kids: dict = {}
+        for p in pages:
+            kids.setdefault(p["parent_id"], []).append(p)
+        lines = [f"{sp['key']}: {sp['name']} ({len(pages)} pages)"]
+
+        def walk(parent, depth):
+            for p in sorted(kids.get(parent, []), key=lambda x: x["position"]):
+                home = " [home]" if p["id"] == sp.get("home_id") else ""
+                lines.append(f"{'  ' * depth}- {p['title']} (id {p['id']}){home}")
+                if depth < 20:
+                    walk(p["id"], depth + 1)
+
+        walk(None, 0)
+        return "\n".join(lines)
+
+    async def create_space(args: dict) -> str:
+        sp = docs.create_space(str(args.get("key") or ""), str(args.get("name") or ""),
+                               str(args.get("description") or ""))  # fmt: skip
+        return f"Made space {sp['key']} ({sp['name']})."
+
+    async def move_document(args: dict) -> str:
+        doc = get(args)
+        parent = page_ref(args)
+        pos = args.get("position")
+        index = int(pos) - 1 if isinstance(pos, int) and pos > 0 else None
+        moved = docs.move(doc["id"], str(args.get("space") or "") or None, parent, index)
+        if parent:
+            where = f'under "{docs.db.get(parent)["title"]}"'
+        else:
+            where = f"at the top of {docs.db.space(moved['space_id'])['key']}"
+        return f'Moved "{moved["title"]}" {where}.'
+
+    def guarded(run):
+        """Access and Docs errors read as a failed tool call, in words Amy can pass on."""
+
+        async def wrapper(args: dict) -> str:
+            try:
+                return await run(args)
+            except (AccessError, DocsError) as exc:
+                raise ToolFailed(str(exc)) from None
+
+        return wrapper
+
+    out = [
         McpTool(
             "list_documents",
             "Find documents",
             "List the user's documents, most recently changed first, or find them by words in "
             "their title or text.",
             list_documents,
-            {"query": {"type": "string", "description": "Words to look for (optional)"}},
+            {
+                "query": {"type": "string", "description": "Words to look for (optional)"},
+                "space": {"type": "string", "description": "Only this space (its key, optional)"},
+            },
             read_only=True,
         ),
         McpTool(
@@ -406,7 +501,15 @@ def tools(docs: Documents, images: Images, http: Callable[[], httpx.AsyncClient]
             "Create a document",
             "Create a new document from Markdown.",
             create_document,
-            {"title": {"type": "string"}, "content": MARKDOWN},
+            {
+                "title": {"type": "string"},
+                "content": MARKDOWN,
+                "space": {
+                    "type": "string",
+                    "description": "The space's key (default: the user's own)",
+                },
+                "parent": {"type": "string", "description": "A page to put it under (id or title)"},
+            },
             ["title"],
         ),
         McpTool(
@@ -588,4 +691,56 @@ def tools(docs: Documents, images: Images, http: Callable[[], httpx.AsyncClient]
             ["document"],
             destructive=True,
         ),
+        McpTool(
+            "list_spaces",
+            "List spaces",
+            "List the spaces (groups of pages, like a wiki's: a team's, a project's, the user's "
+            "own) with your role in each.",
+            list_spaces,
+            read_only=True,
+        ),
+        McpTool(
+            "read_space",
+            "Read a space's page tree",
+            "Show a space's pages as a tree (which page is under which), with their ids.",
+            read_space,
+            {"space": {"type": "string", "description": "The space's key, like ENG"}},
+            ["space"],
+            read_only=True,
+        ),
+        McpTool(
+            "create_space",
+            "Create a space",
+            "Make a new space (a group of pages, like a wiki for a team or a project).",
+            create_space,
+            {
+                "key": {"type": "string", "description": "2-10 letters or digits, like ENG"},
+                "name": {"type": "string"},
+                "description": {"type": "string"},
+            },
+            ["key", "name"],
+        ),
+        McpTool(
+            "move_document",
+            "Move a page",
+            "Put a page under another page, or at the top of a space. The pages under it move "
+            "with it.",
+            move_document,
+            {
+                "document": DOC,
+                "parent": {
+                    "type": "string",
+                    "description": "The page to put it under (id or title)",
+                },
+                "space": {"type": "string", "description": "Or a space's key: its top level"},
+                "position": {
+                    "type": "integer",
+                    "description": "1 = first among its new siblings (default: last)",
+                },
+            },
+            ["document"],
+        ),
     ]
+    for t in out:
+        t.run = guarded(t.run)
+    return out

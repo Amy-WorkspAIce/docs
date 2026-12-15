@@ -1,31 +1,48 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Api, AuthError, getApiKey, setApiKey } from "./api";
+import { Api, AuthError, getApiKey, setApiKey, type Me, type Space } from "./api";
+import { follow } from "./events";
 import { useSuiteTheme } from "./suite/theme";
 import { Icon } from "./icons";
 import { DocumentsView } from "./views/DocumentsView";
 import { EditorView } from "./views/EditorView";
 import { SettingsView } from "./views/SettingsView";
+import { SharedView } from "./views/ShareViews";
+import { SpaceTree } from "./views/SpaceTree";
+import { SpaceView } from "./views/SpaceView";
 
-export type Route = { view: "documents" } | { view: "trash" } | { view: "doc"; id: string } | { view: "settings" };
+export type Route =
+  | { view: "documents" }
+  | { view: "trash" }
+  | { view: "doc"; id: string }
+  | { view: "space"; key: string }
+  | { view: "shared" }
+  | { view: "settings" };
 
 /** Routes are real paths (/d/<id>), so a document's address can be bookmarked or shared. */
 function parse(path: string): Route {
   const doc = /^\/d\/([\w-]+)/.exec(path);
   if (doc) return { view: "doc", id: doc[1] };
+  const space = /^\/s\/([\w-]+)/.exec(path);
+  if (space) return { view: "space", key: space[1].toUpperCase() };
+  if (path.startsWith("/shared")) return { view: "shared" };
   if (path.startsWith("/trash")) return { view: "trash" };
   if (path.startsWith("/settings")) return { view: "settings" };
   return { view: "documents" };
 }
 
 function pathOf(r: Route): string {
-  return r.view === "doc" ? `/d/${r.id}` : r.view === "documents" ? "/" : `/${r.view}`;
+  return r.view === "doc" ? `/d/${r.id}` : r.view === "space" ? `/s/${r.key}` : r.view === "documents" ? "/" : `/${r.view}`;
 }
 
-export function App() {
+export function App({ signInError = "" }: { signInError?: string }) {
   const [key, setKey] = useState(getApiKey);
   const api = useMemo(() => new Api(key), [key]);
   const [route, setRoute] = useState<Route>(() => parse(location.pathname));
-  const [error, setError] = useState("");
+  const [error, setError] = useState(signInError);
+  const [me, setMe] = useState<Me | null>(null);
+  const [spaces, setSpaces] = useState<Space[]>([]);
+  const [docSpace, setDocSpace] = useState<string | null>(null); // the open page's space
+  const [newSpace, setNewSpace] = useState(false);
   const [version, setVersion] = useState("");
   const [menuOpen, setMenuOpen] = useState(false);
 
@@ -40,9 +57,22 @@ export function App() {
   }, []);
 
   const logout = useCallback(() => {
+    if (key.startsWith("dcs_")) void new Api(key).signOut().catch(() => {});
     setApiKey("");
     setKey("");
-  }, []);
+    setMe(null);
+  }, [key]);
+
+  const loadSpaces = useCallback(() => {
+    api.spaces().then(setSpaces).catch(() => {});
+  }, [api]);
+  useEffect(() => {
+    if (!key) return;
+    api.me().then(setMe).catch(() => {});
+    loadSpaces();
+  }, [api, key, loadSpaces]);
+  // A space added, renamed, shared or archived (here or by Amy): refresh the list.
+  useEffect(() => (key ? follow(api, null, (e) => e.type === "space" && loadSpaces()) : undefined), [api, key, loadSpaces]);
 
   const onError = useCallback(
     (e: unknown) => {
@@ -78,6 +108,10 @@ export function App() {
       <Icon name={icon} /> {label}
     </button>
   );
+  const openSpace = route.view === "space" ? route.key : route.view === "doc" ? docSpace : null;
+  const mine = spaces.filter((s) => s.personal && s.role === "owner");
+  const others = spaces.filter((s) => !(s.personal && s.role === "owner"));
+  const canCreate = !!me && (me.service || me.role !== "bot");
 
   return (
     <div className="shell">
@@ -88,11 +122,43 @@ export function App() {
         </div>
         <p className="readout product">Docs</p>
         <nav>
-          {nav({ view: "documents" }, "doc", "Documents")}
+          {nav({ view: "documents" }, "search", "All pages")}
+          {me && !me.service && nav({ view: "shared" }, "users", "Shared with me")}
           {nav({ view: "trash" }, "trash", "Trash")}
           {nav({ view: "settings" }, "settings", "Settings")}
         </nav>
+        <div className="space-nav">
+          <div className="tree-head">
+            <span className="label">Spaces</span>
+            {canCreate && (
+              <button className="tree-add always" title="New space" aria-label="New space" onClick={() => setNewSpace(true)}>
+                <Icon name="plus" size={14} />
+              </button>
+            )}
+          </div>
+          {[...mine, ...others].map((s) =>
+            s.key === openSpace ? (
+              <SpaceTree key={s.key} api={api} spaceKey={s.key} current={route.view === "doc" ? route.id : null} go={go} onError={onError} />
+            ) : (
+              <button key={s.key} className="space-link" onClick={() => go({ view: "space", key: s.key })}>
+                <Icon name={s.personal && s.role === "owner" ? "user" : "space"} /> {s.personal && s.role === "owner" ? "My documents" : s.name}
+                {s.role === "guest" && <span className="muted small"> · shared pages</span>}
+              </button>
+            ),
+          )}
+        </div>
       </aside>
+      {newSpace && (
+        <NewSpaceDialog
+          api={api}
+          onClose={() => setNewSpace(false)}
+          onMade={(s) => {
+            setNewSpace(false);
+            loadSpaces();
+            go({ view: "space", key: s.key });
+          }}
+        />
+      )}
       {menuOpen && <div className="scrim" onClick={() => setMenuOpen(false)} />}
       <div className="main">
         <button className="menu-toggle" aria-label="Menu" onClick={() => setMenuOpen((o) => !o)}>
@@ -105,9 +171,78 @@ export function App() {
         )}
         {route.view === "documents" && <DocumentsView api={api} onError={onError} go={go} />}
         {route.view === "trash" && <DocumentsView api={api} onError={onError} go={go} trash />}
-        {route.view === "doc" && <EditorView key={route.id} api={api} id={route.id} onError={onError} go={go} />}
-        {route.view === "settings" && <SettingsView api={api} onSignOut={logout} />}
+        {route.view === "doc" && <EditorView key={route.id} api={api} id={route.id} onError={onError} go={go} onSpace={setDocSpace} />}
+        {route.view === "space" && <SpaceView key={route.key} api={api} spaceKey={route.key} onError={onError} go={go} />}
+        {route.view === "shared" && <SharedView api={api} onError={onError} go={go} />}
+        {route.view === "settings" && <SettingsView api={api} me={me} onSignOut={logout} />}
       </div>
+    </div>
+  );
+}
+
+/** A new space: a short key (used in its address and by Amy) and a name. */
+function NewSpaceDialog({ api, onClose, onMade }: { api: Api; onClose: () => void; onMade: (s: Space) => void }) {
+  const [name, setName] = useState("");
+  const [key, setKey] = useState("");
+  const [touched, setTouched] = useState(false);
+  const [about, setAbout] = useState("");
+  const [err, setErr] = useState("");
+  const suggested = name
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((w) => w[0])
+    .join("")
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, "")
+    .slice(0, 6);
+  const shown = touched ? key : name.trim().split(/\s+/).length > 1 ? suggested : name.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6);
+  return (
+    <div className="dialog-backdrop" onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <form
+        className="dialog"
+        role="dialog"
+        aria-label="New space"
+        onSubmit={(e) => {
+          e.preventDefault();
+          setErr("");
+          api
+            .createSpace({ key: shown, name: name.trim(), description: about.trim() })
+            .then(onMade)
+            .catch((x) => setErr(x instanceof Error ? x.message : String(x)));
+        }}
+      >
+        <h2>New space</h2>
+        <p className="muted small">A space holds a tree of pages for a team or a topic. You own it and choose who else sees it.</p>
+        <label className="field">
+          Name
+          <input autoFocus value={name} maxLength={120} placeholder="e.g. Engineering" onChange={(e) => setName(e.target.value)} />
+        </label>
+        <label className="field">
+          Key
+          <input
+            value={shown}
+            maxLength={10}
+            onChange={(e) => {
+              setTouched(true);
+              setKey(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""));
+            }}
+          />
+          <span className="muted small">2 to 10 letters or digits, starting with a letter. Used in links (/s/{shown || "KEY"}) and by Amy.</span>
+        </label>
+        <label className="field">
+          What it's for (optional)
+          <textarea rows={2} value={about} onChange={(e) => setAbout(e.target.value)} />
+        </label>
+        {err && <p className="error small">{err}</p>}
+        <div className="dialog-actions">
+          <button type="button" className="secondary" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="submit" className="primary" disabled={!name.trim() || shown.length < 2}>
+            Create space
+          </button>
+        </div>
+      </form>
     </div>
   );
 }

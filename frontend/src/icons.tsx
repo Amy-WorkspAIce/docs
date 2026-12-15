@@ -55,6 +55,10 @@ const PATHS = {
   alignRight: "M4 6h16M10 10h10M4 14h16M10 18h10",
   redo: "M15 14l5-5-5-5M20 9H10a6 6 0 0 0 0 12h3",
   highlight: "M9 11l-5 5v4h4l5-5M9 11l6-6 4 4-6 6zM14 20h7",
+  chevron: "M9 6l6 6-6 6",
+  home: "M4 11l8-7 8 7M6 9.5V20h12V9.5",
+  share: "M18 8a3 3 0 1 0-2.8-4M6 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 22a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM8.6 13.5l6.8 4M15.4 6.5l-6.8 4",
+  space: "M4 5h7v6H4zM13 5h7v6h-7zM4 13h7v6H4zM13 13h7v6h-7z",
   // The Orbit, simplified: Amy's presence (memory notices).
   orbit: "M12 8.5a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7zM2.5 14.6c-.6-2.2 3.3-5 8.7-6.3s10.3-.6 10.9 1.6-3.3 5-8.7 6.3-10.3.6-10.9-1.6z",
 } as const;

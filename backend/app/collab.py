@@ -5,7 +5,10 @@ document open. The protocol is small and our own (one WebSocket per editor at
 ``/api/collab/{doc}``):
 
 - The client's first message is JSON ``{"type": "auth", "key", "name", "color"}`` (browsers
-  can't send headers on WebSockets, and a key in the URL would end up in logs).
+  can't send headers on WebSockets, and a key in the URL would end up in logs). The key is the
+  API key, a session or a service key; someone who can only view the document joins
+  ``readonly``: they get the changes, but what they send is dropped, and they never seed or
+  save.
 - The server answers ``{"type": "welcome", "client", "leader", "seed", "seeded", "version"}``,
   then the room's current state as a binary update.
 - Binary frames: first byte 0 = a Yjs document update, 1 = an awareness update (cursors and
@@ -28,7 +31,6 @@ If the WebSocket can't connect, editors fall back to saving with ``base_version`
 
 import asyncio
 import contextlib
-import hmac
 import json
 import logging
 import uuid
@@ -50,6 +52,7 @@ class Peer:
     ws: WebSocket
     name: str
     awareness: bytes | None = None
+    editor: bool = True
 
 
 @dataclass
@@ -64,9 +67,10 @@ class Room:
 
 
 class Collab:
-    def __init__(self, docs, api_key: str):
+    def __init__(self, docs, api_key: str, identity=None):
         self.docs = docs
         self.api_key = api_key
+        self.identity = identity
         self.rooms: dict[str, Room] = {}
         docs.listeners.append(self._changed)
 
@@ -84,28 +88,31 @@ class Collab:
             await _close(ws, 4401, "Send the API key first")
             return
         key = str(hello.get("key") or "") if isinstance(hello, dict) else ""
-        if hello.get("type") != "auth" or not hmac.compare_digest(
-            key.encode(), self.api_key.encode()
-        ):
-            await _close(ws, 4401, "Invalid API key")
+        is_auth = isinstance(hello, dict) and hello.get("type") == "auth"
+        actor = self._actor(key) if is_auth else None
+        if actor is None:
+            await _close(ws, 4401, "Invalid API key, or your sign-in expired")
             return
         doc = self.docs.db.get(doc_id)
-        if doc is None:
+        role = self._role(doc, actor) if doc is not None else None
+        if role is None:
             await _close(ws, 4404, "No such document")
             return
 
-        peer = Peer(uuid.uuid4().hex[:12], ws, str(hello.get("name") or "Someone")[:40])
+        peer = Peer(uuid.uuid4().hex[:12], ws, str(hello.get("name") or "Someone")[:40],
+                    editor=role in ("owner", "editor"))  # fmt: skip
         room = self.rooms.setdefault(doc_id, Room(doc_id))
         async with room.lock:
             room.peers[peer.id] = peer
-            if room.leader is None:
+            if room.leader is None and peer.editor:
                 room.leader = peer.id
-            seed = not room.seeded and room.seeder is None
+            seed = peer.editor and not room.seeded and room.seeder is None
             if seed:
                 room.seeder = peer.id
             await ws.send_text(json.dumps({
                 "type": "welcome", "client": peer.id, "leader": room.leader == peer.id,
                 "seed": seed, "seeded": room.seeded, "version": doc["version"],
+                "readonly": not peer.editor,
             }))  # fmt: skip
             if room.seeded:
                 await ws.send_bytes(bytes([DOC_UPDATE]) + room.ydoc.get_update())
@@ -122,6 +129,8 @@ class Collab:
                     continue
                 kind, payload = data[0], data[1:]
                 if kind == DOC_UPDATE:
+                    if not peer.editor:
+                        continue  # viewers watch; they don't change the document
                     async with room.lock:
                         try:
                             room.ydoc.apply_update(payload)
@@ -138,6 +147,21 @@ class Collab:
         finally:
             await self._leave(room, peer)
 
+    def _actor(self, key: str):
+        if self.identity is None:
+            import hmac
+
+            ok = key and hmac.compare_digest(key.encode(), self.api_key.encode())
+            return "service" if ok else None
+        return self.identity.actor_for(key, self.api_key)
+
+    def _role(self, doc: dict, actor) -> str | None:
+        if actor == "service" or self.docs.access is None:
+            return "owner"
+        if doc.get("deleted_at") is not None:
+            return None
+        return self.docs.access.page_role(doc, actor)
+
     async def _leave(self, room: Room, peer: Peer) -> None:
         async with room.lock:
             room.peers.pop(peer.id, None)
@@ -145,13 +169,15 @@ class Collab:
                 # Everyone left: the stored HTML (saved by the leader) is the document again.
                 self.rooms.pop(room.doc_id, None)
                 return
-            nxt = next(iter(room.peers.values()))
+            nxt = next((p for p in room.peers.values() if p.editor), None)
             if room.leader == peer.id:
-                room.leader = nxt.id
-                await _send(nxt.ws, {"type": "leader"})
+                room.leader = nxt.id if nxt else None
+                if nxt:
+                    await _send(nxt.ws, {"type": "leader"})
             if room.seeder == peer.id and not room.seeded:
-                room.seeder = nxt.id
-                await _send(nxt.ws, {"type": "seed"})
+                room.seeder = nxt.id if nxt else None
+                if nxt:
+                    await _send(nxt.ws, {"type": "seed"})
 
     async def _broadcast(self, room: Room, data: bytes, but: str) -> None:
         for p in list(room.peers.values()):

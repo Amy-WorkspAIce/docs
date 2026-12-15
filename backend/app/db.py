@@ -1,4 +1,8 @@
-"""SQLite storage: documents and their revisions.
+"""SQLite storage: spaces, documents (pages in a tree) and their revisions.
+
+A space (like ENG) holds pages; each page has a parent (None: at the top of the space) and a
+position among its siblings. Trashing a page trashes the pages under it with the same time,
+so restoring it brings them back together.
 
 A document's content is HTML (what the editor works in). Every change is kept as a revision:
 Amy's edits and restores always add one; the editor's autosaves update the latest revision
@@ -48,11 +52,32 @@ CREATE TABLE IF NOT EXISTS comments (
     resolved_at REAL                  -- on the first comment: the thread is resolved
 );
 CREATE INDEX IF NOT EXISTS comments_by_document ON comments(document_id, thread, created_at);
+CREATE TABLE IF NOT EXISTS spaces (
+    id TEXT PRIMARY KEY,
+    key TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    name TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    owner TEXT,                      -- NULL before accounts (the first admin claims it)
+    personal INTEGER NOT NULL DEFAULT 0,
+    home_id TEXT,                    -- the page the space opens on
+    created_at REAL NOT NULL,
+    updated_at REAL NOT NULL,
+    archived_at REAL
+);
 CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
 """
+
+# Columns added after v0.4: (table, column, definition), added to older databases on start.
+MIGRATIONS = [
+    ("documents", "space_id", "TEXT"),
+    ("documents", "parent_id", "TEXT"),
+    ("documents", "position", "REAL NOT NULL DEFAULT 0"),
+    ("documents", "created_by", "TEXT NOT NULL DEFAULT 'you'"),
+]
+TREE_COLUMNS = "space_id, parent_id, position, created_by"
 
 # The editor's saves update the latest revision while the same author keeps going.
 COALESCE_SECONDS = 10 * 60
@@ -79,6 +104,12 @@ class Database:
         with self.connect() as db:
             db.execute("PRAGMA journal_mode=WAL")
             db.executescript(SCHEMA)
+            for table, column, definition in MIGRATIONS:
+                have = {r[1] for r in db.execute(f"PRAGMA table_info({table})")}
+                if column not in have:
+                    db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+            db.execute("CREATE INDEX IF NOT EXISTS documents_by_parent "
+                       "ON documents(space_id, parent_id, position)")  # fmt: skip
 
     @contextmanager
     def connect(self):
@@ -98,7 +129,7 @@ class Database:
         with self.connect() as db:
             sql = (
                 "SELECT id, title, substr(text, 1, 200) AS preview, version, created_at, "
-                f"updated_at, updated_by, deleted_at FROM documents WHERE {where} "
+                f"updated_at, updated_by, deleted_at, {TREE_COLUMNS} FROM documents WHERE {where} "
                 "ORDER BY updated_at DESC LIMIT ?"
             )
             rows = db.execute(sql, (limit,)).fetchall()
@@ -122,15 +153,19 @@ class Database:
             params += [f"%{w}%", f"%{w}%"]
         with self.connect() as db:
             sql = (
-                "SELECT id, title, text, version, created_at, updated_at, updated_by "
+                f"SELECT id, title, text, version, created_at, updated_at, updated_by, {TREE_COLUMNS} "
                 f"FROM documents WHERE deleted_at IS NULL AND {clauses} "
                 "ORDER BY (lower(title) LIKE ?) DESC, updated_at DESC LIMIT ?"
             )
             rows = db.execute(sql, (*params, f"%{words[0]}%", limit)).fetchall()
         return [dict(r) for r in rows]
 
-    def create(self, title: str, html: str, text: str, author: str = "you", note: str = "") -> dict:
+    def create(self, title: str, html: str, text: str, author: str = "you", note: str = "",
+               space_id: str | None = None, parent_id: str | None = None,
+               position: float | None = None) -> dict:  # fmt: skip
         now = time.time()
+        if position is None:
+            position = self.end_position(space_id, parent_id)
         doc = {
             "id": new_id(),
             "title": title,
@@ -141,11 +176,17 @@ class Database:
             "updated_at": now,
             "updated_by": author,
             "deleted_at": None,
+            "space_id": space_id,
+            "parent_id": parent_id,
+            "position": position,
+            "created_by": author,
         }
         with self.connect() as db:
             db.execute(
-                "INSERT INTO documents VALUES (:id, :title, :html, :text, :version, :created_at, "
-                ":updated_at, :updated_by, :deleted_at)",
+                "INSERT INTO documents (id, title, html, text, version, created_at, updated_at, "
+                "updated_by, deleted_at, space_id, parent_id, position, created_by) VALUES (:id, "
+                ":title, :html, :text, :version, :created_at, :updated_at, :updated_by, "
+                ":deleted_at, :space_id, :parent_id, :position, :created_by)",
                 doc,
             )
             self._add_revision(db, doc, author, note, now)
@@ -193,7 +234,7 @@ class Database:
                 not new_revision
                 and last is not None
                 and last["author"] == author
-                and author == "you"
+                and author not in ("amy", "import")
                 and now - last["created_at"] < COALESCE_SECONDS
             ):
                 db.execute(
@@ -217,28 +258,158 @@ class Database:
             (doc["id"], doc["id"], MAX_REVISIONS),
         )
 
-    def trash(self, doc_id: str) -> bool:
+    def trash(self, doc_id: str) -> list[str]:
+        """Trash a page and the pages under it (with the same time). Returns their ids."""
+        now = time.time()
         with self.connect() as db:
-            cur = db.execute(
-                "UPDATE documents SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL",
-                (time.time(), doc_id),
-            )
-        return cur.rowcount > 0
+            row = db.execute("SELECT 1 FROM documents WHERE id = ? AND deleted_at IS NULL",
+                             (doc_id,)).fetchone()  # fmt: skip
+            if row is None:
+                return []
+            ids = [doc_id, *self._below(db, doc_id, deleted=False)]
+            db.executemany("UPDATE documents SET deleted_at = ? WHERE id = ?",
+                           [(now, i) for i in ids])  # fmt: skip
+        return ids
 
-    def untrash(self, doc_id: str) -> bool:
+    def untrash(self, doc_id: str) -> list[str]:
+        """Restore a page and the pages trashed with it. If its parent is gone, it goes to
+        the top of its space. Returns their ids."""
         with self.connect() as db:
-            cur = db.execute(
-                "UPDATE documents SET deleted_at = NULL WHERE id = ? AND deleted_at IS NOT NULL",
-                (doc_id,),
-            )
-        return cur.rowcount > 0
+            row = db.execute("SELECT * FROM documents WHERE id = ? AND deleted_at IS NOT NULL",
+                             (doc_id,)).fetchone()  # fmt: skip
+            if row is None:
+                return []
+            when = row["deleted_at"]
+            below = [i for i in self._below(db, doc_id, deleted=True, when=when)]
+            ids = [doc_id, *below]
+            db.executemany("UPDATE documents SET deleted_at = NULL WHERE id = ?",
+                           [(i,) for i in ids])  # fmt: skip
+            if row["parent_id"]:
+                parent = db.execute("SELECT deleted_at FROM documents WHERE id = ?",
+                                    (row["parent_id"],)).fetchone()  # fmt: skip
+                if parent is None or parent["deleted_at"] is not None:
+                    db.execute("UPDATE documents SET parent_id = NULL WHERE id = ?", (doc_id,))
+        return ids
 
     def purge(self, doc_id: str) -> bool:
+        """Delete a trashed page for good, with the pages trashed with it."""
         with self.connect() as db:
-            cur = db.execute(
-                "DELETE FROM documents WHERE id = ? AND deleted_at IS NOT NULL", (doc_id,)
+            row = db.execute("SELECT deleted_at FROM documents WHERE id = ? AND deleted_at "
+                             "IS NOT NULL", (doc_id,)).fetchone()  # fmt: skip
+            if row is None:
+                return False
+            ids = [doc_id, *self._below(db, doc_id, deleted=True, when=row["deleted_at"])]
+            db.executemany("DELETE FROM documents WHERE id = ?", [(i,) for i in ids])
+        return True
+
+    # ---- the page tree ----
+
+    @staticmethod
+    def _below(db, doc_id: str, deleted: bool, when: float | None = None) -> list[str]:
+        """The pages under one (any depth): live ones, or ones trashed at ``when``."""
+        cond = "d.deleted_at IS NULL" if not deleted else "d.deleted_at = ?"
+        params = (doc_id,) if not deleted else (doc_id, when)
+        rows = db.execute(
+            "WITH RECURSIVE below(id, depth) AS (SELECT ?, 0 UNION ALL SELECT d.id, b.depth + 1 "
+            f"FROM documents d JOIN below b ON d.parent_id = b.id WHERE {cond} AND b.depth < 100) "
+            "SELECT id FROM below WHERE depth > 0",
+            params,
+        ).fetchall()
+        return [r[0] for r in rows]
+
+    def below(self, doc_id: str) -> list[str]:
+        with self.connect() as db:
+            return self._below(db, doc_id, deleted=False)
+
+    def ancestors(self, doc_id: str) -> list[dict]:
+        """The pages above one, top first: [{id, title}]."""
+        out: list[dict] = []
+        with self.connect() as db:
+            row = db.execute("SELECT parent_id FROM documents WHERE id = ?", (doc_id,)).fetchone()
+            seen = {doc_id}
+            while row and row["parent_id"] and row["parent_id"] not in seen and len(out) < 100:
+                pid = row["parent_id"]
+                seen.add(pid)
+                row = db.execute("SELECT id, title, parent_id, deleted_at FROM documents "
+                                 "WHERE id = ?", (pid,)).fetchone()  # fmt: skip
+                if row is None or row["deleted_at"] is not None:
+                    break
+                out.append({"id": row["id"], "title": row["title"]})
+        return list(reversed(out))
+
+    def pages(self, space_id: str) -> list[dict]:
+        """Every live page of a space, for its tree (no content)."""
+        with self.connect() as db:
+            rows = db.execute(
+                "SELECT id, title, parent_id, position, updated_at, updated_by FROM documents "
+                "WHERE space_id = ? AND deleted_at IS NULL ORDER BY position, created_at",
+                (space_id,),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def end_position(self, space_id: str | None, parent_id: str | None) -> float:
+        with self.connect() as db:
+            row = db.execute(
+                "SELECT max(position) FROM documents WHERE space_id IS ? AND parent_id IS ? "
+                "AND deleted_at IS NULL",
+                (space_id, parent_id),
+            ).fetchone()
+        return (row[0] or 0) + 1
+
+    def place(self, doc_id: str, space_id: str | None, parent_id: str | None,
+              position: float) -> None:  # fmt: skip
+        """Put a page (and, for another space, the pages under it) at a place in the tree."""
+        with self.connect() as db:
+            db.execute("UPDATE documents SET space_id = ?, parent_id = ?, position = ? "
+                       "WHERE id = ?", (space_id, parent_id, position, doc_id))  # fmt: skip
+            for i in self._below(db, doc_id, deleted=False):
+                db.execute("UPDATE documents SET space_id = ? WHERE id = ?", (space_id, i))
+
+    def siblings(self, space_id: str | None, parent_id: str | None) -> list[dict]:
+        with self.connect() as db:
+            rows = db.execute(
+                "SELECT id, position FROM documents WHERE space_id IS ? AND parent_id IS ? "
+                "AND deleted_at IS NULL ORDER BY position, created_at",
+                (space_id, parent_id),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    # ---- spaces ----
+
+    def spaces(self, archived: bool = False) -> list[dict]:
+        where = "archived_at IS NOT NULL" if archived else "archived_at IS NULL"
+        with self.connect() as db:
+            rows = db.execute(f"SELECT * FROM spaces WHERE {where} ORDER BY personal DESC, "
+                              "name COLLATE NOCASE").fetchall()  # fmt: skip
+        return [dict(r) for r in rows]
+
+    def space(self, ref: str | None) -> dict | None:
+        """By id or key (case-insensitive)."""
+        if not ref:
+            return None
+        with self.connect() as db:
+            row = db.execute("SELECT * FROM spaces WHERE id = ? OR key = ?",
+                             (ref, ref)).fetchone()  # fmt: skip
+        return dict(row) if row else None
+
+    def insert_space(self, key: str, name: str, description: str, owner: str | None,
+                     personal: bool = False) -> dict:  # fmt: skip
+        now = time.time()
+        sid = new_id()
+        with self.connect() as db:
+            db.execute(
+                "INSERT INTO spaces (id, key, name, description, owner, personal, created_at, "
+                "updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (sid, key, name, description, owner, int(personal), now, now),
             )
-        return cur.rowcount > 0
+        return self.space(sid)
+
+    def update_space(self, sid: str, fields: dict) -> dict:
+        fields = {**fields, "updated_at": time.time()}
+        cols = ", ".join(f"{k} = ?" for k in fields)
+        with self.connect() as db:
+            db.execute(f"UPDATE spaces SET {cols} WHERE id = ?", (*fields.values(), sid))
+        return self.space(sid)
 
     def purge_older_than(self, seconds: float) -> int:
         with self.connect() as db:

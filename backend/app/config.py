@@ -16,6 +16,10 @@ class Settings(BaseSettings):
     # data_dir if unset (the hub sets it).
     api_key: str | None = None
 
+    # Signs "who is opening Docs" tokens from the hub's Open button (manifest identity_env):
+    # with it, people sign in with their own hub account. Without it, only the API key works.
+    hub_secret: str | None = None
+
     # The AI Platform, for AI features inside the editor (optional). The hub passes these in.
     ai_url: str | None = None
     ai_key: str | None = None

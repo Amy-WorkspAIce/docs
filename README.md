@@ -5,7 +5,21 @@ or Google Docs that **Amy can work in**. Ask in chat ("write a project brief", "
 section to my Q3 plan", "what did I decide in the offsite notes?") and Amy finds, reads, writes
 and edits your documents. Every change, yours or Amy's, is kept in the document's history.
 
-## Features (v0.3)
+## Features (v0.5)
+
+- **A wiki, like Confluence**: pages live in **spaces** (a team or a topic, with a short key
+  like `ENG`), nested in a **page tree** in the sidebar. Drag a page onto another to put it
+  inside, or above or below one to reorder (or use **Move** on phones); the pages under it
+  move with it, also to another space. Each page shows where it is (breadcrumbs) and the
+  pages under it; a space has a front page with its home page, top pages and recent changes.
+- **Accounts and sharing** (opened from the hub): everyone signs in with their hub account
+  and has their own space. A space's owner shares it with people as viewer (read and
+  comment) or editor (write, add, move, delete), or with everyone signed in; a single page
+  can be shared on its own (with the pages under it). *Shared with me* lists what others
+  shared. Changes are saved under each person's name. Viewers see live edits read-only.
+- **Service keys** for scripts and agents: a named bot with its own key, scoped to the spaces
+  you pick (Settings, admins). Service accounts made in the hub show up here too.
+- **Export by space**: the export is a folder per space, nested like the page tree.
 
 - **Editor** (TipTap/ProseMirror): headings, bold/italic/underline/strike, code, highlight,
   links, bulleted, numbered and check lists, quotes, code blocks, tables, dividers, alignment,
@@ -28,7 +42,8 @@ and edits your documents. Every change, yours or Amy's, is kept in the document'
   Markdown, HTML (images embedded), or print to PDF. Exports show pending suggestions as
   accepted (and leave comments out).
 - **Search** titles and text; **trash** keeps deleted documents for 30 days.
-- **Amy's tools (MCP)** at `/mcp`: `list_documents`, `read_document` (Markdown, or one section
+- **Amy's tools (MCP)** at `/mcp`: `list_spaces`, `read_space` (its page tree), `create_space`,
+  `move_document`, `list_documents`, `read_document` (Markdown, or one section
   by heading), `create_document`, `edit_document` (find and replace), `replace_section`,
   `add_to_document`, `add_chart` (bar, line, area, pie, scatter... drawn from numbers),
   `add_image` (from a URL or base64), `rewrite_document`, `delete_document` (asks first);
@@ -58,20 +73,34 @@ Then connect it in the AI Platform: *Settings → Connected apps → Add*, URL
 | `AMY_DATA_DIR` | `/data` | SQLite database and secrets. |
 | `AMY_TRASH_DAYS` | `30` | Days deleted documents are kept. |
 | `AMY_AI_URL`, `AMY_AI_KEY` | | The AI Platform, for writing help in the editor (the hub sets these). |
+| `AMY_HUB_SECRET` | | Signs the hub's "who is opening Docs" tokens, for accounts (the hub sets it). Without it, the API key is the only way in. |
 
 ## API
 
-All under `/api`, with `Authorization: Bearer <key>`:
+All under `/api`, with `Authorization: Bearer <key>`: the API key (full access: Amy,
+scripts), a session from `/api/auth/hub` (a person: what they can see), or a service key (a
+bot: the spaces it's scoped to). Spaces are named by key or id.
 
 | Method | Path | |
 |---|---|---|
-| GET/POST | `/api/documents` | List (`?q=` searches, `?trash=true`) or create (`{title, html? , markdown?}`). |
-| GET/PUT/DELETE | `/api/documents/{id}` | Read; save `{title?, html?, base_version?}` (409 with the current document if it changed since `base_version`); move to trash (`?forever=true` from the trash). |
+| POST | `/api/auth/hub` | `{token}` from the hub's Open button: `{session, user}`. No key needed. |
+| POST | `/api/auth/sign-out` · GET `/api/me` · GET `/api/users` | Sign out; who you are (and your space); people who have signed in. |
+| GET/POST | `/api/spaces` | Spaces you can see (with your role), or a new one `{key, name, description?}`. |
+| GET/PATCH | `/api/spaces/{key}` | A space and its page tree; change `{name?, description?, home_id?, archived?}` (owner). |
+| POST | `/api/spaces/{key}/transfer` | `{username}`: give the space to someone else (owner). |
+| GET/PUT/DELETE | `/api/shares/{space\|page}/{ref}` | Who has it; share `{username, role}` (`username: "*"` is everyone signed in; spaces only); stop sharing (`?username=`). |
+| GET | `/api/shared` | Spaces and pages shared with you. |
+| GET/POST | `/api/service-keys` | Bots (admins); a new one `{name, spaces, role}` returns its key once. |
+| PUT/DELETE | `/api/service-keys/{id}` | Change its spaces and role; revoke. `POST …/{id}/rotate` gives a new key. |
+| PUT/DELETE | `/api/service-keys/hub/{id}` | The hub's service accounts (`{name, key_hash, grants: {spaces, role}}`; API key only). |
+| GET/POST | `/api/documents` | List (`?q=` searches, `?space=`, `?trash=true`) or create (`{title, html?, markdown?, space?, parent?}`). |
+| POST | `/api/documents/{id}/move` | `{space?, parent?, index?}`: move it (and the pages under it). |
+| GET/PUT/DELETE | `/api/documents/{id}` | Read (with `role`, `space`, `ancestors`, `children`); save `{title?, html?, base_version?}` (409 with the current document if it changed since `base_version`); move to trash with the pages under it (`?forever=true` from the trash: the space's owner). |
 | POST | `/api/documents/{id}/restore` | Take it out of the trash. |
 | GET | `/api/documents/{id}/revisions[/{rev}]` | History; one version with its HTML. |
 | POST | `/api/documents/{id}/revisions/{rev}/restore` | Restore a version (as a new one). |
 | GET | `/api/documents/{id}/export?format=md\|html\|docx` | Download. |
-| POST | `/api/import` | Multipart `file`: .docx, .md, .html, .txt. |
+| POST | `/api/import[?space=&parent=]` | Multipart `file`: .docx, .md, .html, .txt. |
 | POST | `/api/images` | Multipart `file` (PNG, JPEG, GIF, WebP): `{src}` to use in a document. |
 | GET | `/images/{name}` | A stored image. No key needed (an `<img>` can't send one): the random name is the key. |
 | GET/POST | `/api/documents/{id}/comments` | Threads (with the text each is on), or add a comment (`{body, quote?}` starts a thread, `{body, thread}` replies). |
@@ -84,7 +113,7 @@ All under `/api`, with `Authorization: Bearer <key>`:
 | POST | `/api/ai/write` | `{action, html\|text, instruction?, language?, title?}`: server-sent events `{text}`... `{done}` or `{error}`. |
 | POST | `/api/convert/html`, `/api/convert/markdown` | Markdown to editor HTML and back. |
 | WS | `/api/collab/{id}` | Live editing (first message `{type: auth, key, name, color}`; see `app/collab.py`). |
-| GET | `/api/events[?document=id]` | Server-sent events: `{type: created\|changed\|deleted\|comments, document, version, by, client}`. |
+| GET | `/api/events[?document=id]` | Server-sent events: `{type: created\|changed\|deleted\|moved\|comments\|space, document, space, version, by, client}` (only what you can see). |
 | POST | `/mcp` | MCP (Streamable HTTP, JSON responses). |
 
 ## Develop

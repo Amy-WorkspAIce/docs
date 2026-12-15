@@ -21,9 +21,10 @@ from fastapi.responses import FileResponse, JSONResponse, Response, StreamingRes
 from pydantic import BaseModel, Field
 
 from app import __version__, convert, files, suggest, writer
+from app.access import Access, AccessError, Actor
 from app.db import Conflict
 from app.security import require_api_key
-from app.service import ALL, Documents
+from app.service import ALL, DocsError, Documents
 
 public = APIRouter()
 router = APIRouter(prefix="/api", dependencies=[Depends(require_api_key)])
@@ -45,6 +46,32 @@ def _full(doc: dict) -> dict:
     return {k: v for k, v in doc.items() if k != "text"}
 
 
+def _run(fn, *args, **kwargs):
+    try:
+        return fn(*args, **kwargs)
+    except AccessError as exc:
+        raise HTTPException(exc.status, str(exc)) from None
+    except DocsError as exc:
+        raise HTTPException(404 if str(exc).startswith("No ") else 400, str(exc)) from None
+
+
+def _actor(request: Request) -> Actor:
+    return request.state.actor
+
+
+def _access(request: Request) -> Access:
+    return request.app.state.access
+
+
+def _by(request: Request) -> str:
+    return _access(request).by(_actor(request))
+
+
+def _admin(request: Request) -> None:
+    if not _actor(request).admin:
+        raise HTTPException(403, "Only hub admins can change this.")
+
+
 @public.get("/health")
 async def health() -> dict:
     return {"status": "ok", "version": __version__}
@@ -56,6 +83,260 @@ async def system(request: Request) -> dict:
     return {"version": __version__, "ai": bool(s.ai_url and s.ai_key), "trash_days": s.trash_days}
 
 
+# ---- accounts and sharing ----
+
+
+class HubSignIn(BaseModel):
+    token: str = Field(max_length=4000)
+
+
+@public.post("/api/auth/hub")
+async def sign_in(request: Request, body: HubSignIn) -> dict:
+    """Exchange the hub's sign-in token (from its Open button) for a Docs session."""
+    session, actor, claimed = _run(request.app.state.identity.sign_in, body.token)
+    docs = _docs(request)
+    if claimed:
+        docs.claim(actor.username)
+    docs.ensure_personal(actor.username)
+    return {"session": session, "user": {"username": actor.username, "role": actor.role},
+            "claimed": claimed}  # fmt: skip
+
+
+@router.post("/auth/sign-out")
+async def sign_out(request: Request) -> dict:
+    auth = request.headers.get("authorization", "")
+    if auth.lower().startswith("bearer dcs_"):
+        request.app.state.identity.sign_out(auth[7:])
+    return {"signed_out": True}
+
+
+@router.get("/me")
+async def me(request: Request) -> dict:
+    """Who you are here: an account from the hub, a bot, or the API key (sees everything)."""
+    actor, access = _actor(request), _access(request)
+    me = access.me(actor)
+    personal = _docs(request).personal_space(me)
+    return {"username": me, "role": actor.role, "service": actor.service,
+            "owner": access.id.owner(), "accounts": access.accounts,
+            "personal_space": personal["key"] if personal else None}  # fmt: skip
+
+
+@router.get("/users")
+async def users(request: Request) -> list[dict]:
+    """People (and bots) who have used Docs: who you can share with."""
+    return request.app.state.identity.users()
+
+
+class ShareBody(BaseModel):
+    username: str = Field(min_length=1, max_length=40)  # or "everyone"
+    role: Literal["viewer", "editor"] = "viewer"
+
+
+def _share_item(request: Request, kind: str, ref: str) -> dict:
+    if kind == "space":
+        return _run(_docs(request).space, ref, "viewer")
+    return _get(request, ref)
+
+
+@router.get("/shares/{kind}/{ref}")
+async def get_shares(request: Request, kind: Literal["space", "page"], ref: str) -> dict:
+    item = _share_item(request, kind, ref)
+    access = _access(request)
+    space = item if kind == "space" else _docs(request).db.space(item.get("space_id"))
+    return {"owner": (space or {}).get("owner"), "shares": access.shares(kind, item["id"]),
+            "can_share": bool(space) and access.space_role(space) == "owner",
+            "space_shares": access.shares("space", space["id"]) if kind == "page" and space
+            else None}  # fmt: skip
+
+
+@router.put("/shares/{kind}/{ref}")
+async def share(request: Request, kind: Literal["space", "page"], ref: str,
+                body: ShareBody) -> dict:  # fmt: skip
+    item = _share_item(request, kind, ref)
+    return {"shares": _run(_access(request).share, kind, item, body.username, body.role)}
+
+
+@router.delete("/shares/{kind}/{ref}")
+async def unshare(request: Request, kind: Literal["space", "page"], ref: str,
+                  username: str = Query(max_length=40)) -> dict:  # fmt: skip
+    item = _share_item(request, kind, ref)
+    return {"shares": _run(_access(request).share, kind, item, username, None)}
+
+
+@router.get("/shared")
+async def shared(request: Request) -> dict:
+    """Spaces and pages others shared with you."""
+    return _access(request).shared_with_me(_actor(request))
+
+
+# ---- service keys: bots with chosen spaces ----
+
+
+class KeyScope(BaseModel):
+    spaces: list[str] = Field(min_length=1, max_length=200)  # space keys
+    role: Literal["viewer", "editor"] = "editor"
+
+
+class NewKey(KeyScope):
+    name: str = Field(min_length=2, max_length=32)
+
+
+def _key_info(request: Request, row: dict) -> dict:
+    ident, db = request.app.state.identity, _docs(request).db
+    spaces = []
+    for sid, role in ident.bot_items("space", row["name"]).items():
+        sp = db.space(sid)
+        if sp:
+            spaces.append({"key": sp["key"], "name": sp["name"], "role": role})
+    return {k: row[k] for k in ("id", "name", "hint", "created_by", "created_at",
+                                "last_used_at")} | {"from_hub": row["created_by"] == "hub",
+                                                    "spaces": spaces}  # fmt: skip
+
+
+def _grant(request: Request, name: str, keys: list[str], role: str, check: bool = True) -> list:
+    """Give a bot these spaces (replacing what it had); returns notes for what's missing."""
+    docs, access, ident = _docs(request), _access(request), request.app.state.identity
+    wanted, notes = [], []
+    for k in keys:
+        sp = docs.db.space(str(k).strip())
+        if sp is None:
+            if check:
+                raise HTTPException(404, f'No space "{k}".')
+            notes.append(f"No space {k} in Docs")
+            continue
+        if check and access.space_role(sp) != "owner":
+            raise HTTPException(403, f"Only the owner of {sp['key']} can give a bot access to it.")
+        wanted.append(sp)
+    ids = {sp["id"] for sp in wanted}
+    for sid in ident.bot_items("space", name):
+        if sid not in ids:
+            ident.set_share("space", sid, name, None, _by(request))
+    for sp in wanted:
+        ident.set_share("space", sp["id"], name, role, _by(request))
+    return notes
+
+
+@router.get("/service-keys")
+async def service_keys(request: Request) -> list[dict]:
+    """Keys for scripts and agents, each acting as a named bot on chosen spaces."""
+    _admin(request)
+    return [_key_info(request, r) for r in request.app.state.identity.service_keys()]
+
+
+@router.post("/service-keys", status_code=201)
+async def create_service_key(request: Request, body: NewKey) -> dict:
+    """Make a bot: returns its key once."""
+    _admin(request)
+    for k in body.spaces:  # check before making anything
+        sp = _docs(request).db.space(k)
+        if sp is None or _access(request).space_role(sp) != "owner":
+            raise HTTPException(403, f"Only the owner of {k} can give a bot access to it.")
+    key, row = _run(request.app.state.identity.create_service_key, body.name, _by(request))
+    _grant(request, row["name"], body.spaces, body.role)
+    return {"key": key, **_key_info(request, row)}
+
+
+@router.put("/service-keys/{key_id}")
+async def scope_service_key(request: Request, key_id: str, body: KeyScope) -> dict:
+    _admin(request)
+    row = _run(request.app.state.identity.service_key_row, key_id)
+    _grant(request, row["name"], body.spaces, body.role)
+    return _key_info(request, row)
+
+
+@router.post("/service-keys/{key_id}/rotate")
+async def rotate_service_key(request: Request, key_id: str) -> dict:
+    _admin(request)
+    return {"key": _run(request.app.state.identity.rotate_service_key, key_id)}
+
+
+@router.delete("/service-keys/{key_id}", status_code=204)
+async def revoke_service_key(request: Request, key_id: str) -> Response:
+    _admin(request)
+    _run(request.app.state.identity.revoke_service_key, key_id)
+    return Response(status_code=204)
+
+
+class HubAccount(BaseModel):
+    name: str = Field(min_length=2, max_length=32)
+    key_hash: str = Field(min_length=64, max_length=64)
+    # {"spaces": ["ENG"], "role": "viewer" | "editor"}; Tasks-style "projects" is read too.
+    grants: dict = Field(default_factory=dict)
+
+
+@router.put("/service-keys/hub/{hub_id}")
+async def put_hub_account(request: Request, hub_id: str, body: HubAccount) -> dict:
+    """(The hub, with the API key) Add or update one of the hub's service accounts."""
+    if not _actor(request).service:
+        raise HTTPException(403, "Only the hub sets service accounts.")
+    row = _run(request.app.state.identity.put_hub_account, hub_id, body.name, body.key_hash)
+    notes: list[str] = []
+    spaces = body.grants.get("spaces", body.grants.get("projects"))
+    if spaces is not None:
+        role = body.grants.get("role") or "viewer"
+        if role not in ("viewer", "editor"):
+            raise HTTPException(400, "The role is viewer or editor.")
+        notes = _grant(request, row["name"], list(spaces), role, check=False)
+    return {"name": row["name"], "notes": notes}
+
+
+@router.delete("/service-keys/hub/{hub_id}", status_code=204)
+async def remove_hub_account(request: Request, hub_id: str) -> Response:
+    if not _actor(request).service:
+        raise HTTPException(403, "Only the hub removes service accounts.")
+    request.app.state.identity.remove_hub_account(hub_id)
+    return Response(status_code=204)
+
+
+# ---- spaces ----
+
+
+class NewSpace(BaseModel):
+    key: str = Field(min_length=2, max_length=10)
+    name: str = Field(default="", max_length=120)
+    description: str = Field(default="", max_length=5000)
+
+
+class SpacePatch(BaseModel):
+    name: str | None = Field(default=None, max_length=120)
+    description: str | None = Field(default=None, max_length=5000)
+    home_id: str | None = Field(default=None, max_length=40)
+    archived: bool | None = None
+
+
+class Transfer(BaseModel):
+    username: str = Field(min_length=2, max_length=40)
+
+
+@router.get("/spaces")
+async def list_spaces(request: Request, archived: bool = False) -> list[dict]:
+    """The spaces you can see, with your role in each (owner, editor, viewer, guest)."""
+    return _docs(request).spaces(archived)
+
+
+@router.post("/spaces", status_code=201)
+async def create_space(request: Request, body: NewSpace) -> dict:
+    return _run(_docs(request).create_space, body.key, body.name, body.description)
+
+
+@router.get("/spaces/{ref}")
+async def get_space(request: Request, ref: str) -> dict:
+    """A space and its page tree: pages {id, title, parent_id, position}."""
+    return _run(_docs(request).tree, ref)
+
+
+@router.patch("/spaces/{ref}")
+async def patch_space(request: Request, ref: str, body: SpacePatch) -> dict:
+    return _run(_docs(request).update_space, ref, body.model_dump(exclude_unset=True))
+
+
+@router.post("/spaces/{ref}/transfer")
+async def transfer_space(request: Request, ref: str, body: Transfer) -> dict:
+    docs = _docs(request)
+    space = _run(docs.space, ref, "owner")
+    return _run(_access(request).transfer, space, body.username)
+
+
 # ---- documents ----
 
 
@@ -63,6 +344,8 @@ class NewDocument(BaseModel):
     title: str = Field(default="Untitled", max_length=300)
     html: str | None = Field(default=None, max_length=MAX_HTML)
     markdown: str | None = Field(default=None, max_length=MAX_HTML)
+    space: str | None = Field(default=None, max_length=40)  # a space key or id
+    parent: str | None = Field(default=None, max_length=40)  # a page to put it under
 
 
 class DocumentPatch(BaseModel):
@@ -74,16 +357,18 @@ class DocumentPatch(BaseModel):
     client: str | None = Field(default=None, max_length=40)
 
 
+class Move(BaseModel):
+    space: str | None = Field(default=None, max_length=40)  # to the top of this space...
+    parent: str | None = Field(default=None, max_length=40)  # ...or under this page
+    index: int | None = Field(default=None, ge=0)  # among its new siblings; the end if unset
+
+
 @router.get("/documents")
 async def list_documents(
-    request: Request, q: str = Query("", max_length=200), trash: bool = False
-) -> list[dict]:
-    db = _docs(request).db
-    if q.strip() and not trash:
-        found = db.search(q, limit=200)
-        return [{**{k: v for k, v in d.items() if k != "text"}, "preview": d["text"][:200]}
-                for d in found]  # fmt: skip
-    return db.list_documents(trash=trash)
+    request: Request, q: str = Query("", max_length=200), trash: bool = False,
+    space: str | None = Query(None, max_length=40),
+) -> list[dict]:  # fmt: skip
+    return _run(_docs(request).listing, q, trash, space)
 
 
 @router.post("/documents", status_code=201)
@@ -91,23 +376,26 @@ async def create_document(request: Request, body: NewDocument) -> dict:
     html = (
         files.sanitize(body.html) if body.html is not None else convert.to_html(body.markdown or "")
     )
-    return _full(_docs(request).create(body.title, html))
+    docs = _docs(request)
+    doc = _run(docs.create, body.title, html, space=body.space, parent=body.parent)
+    return _full({**doc, **docs.place_of(doc), "role": docs.get(doc["id"])["role"]})
 
 
-def _get(request: Request, doc_id: str, deleted: bool = False) -> dict:
-    doc = _docs(request).db.get(doc_id, deleted=deleted)
-    if doc is None:
-        raise HTTPException(404, "No such document")
-    return doc
+def _get(request: Request, doc_id: str, need: str = "viewer", deleted: bool = False) -> dict:
+    return _run(_docs(request).get, doc_id, need, deleted)
 
 
 @router.get("/documents/{doc_id}")
 async def get_document(request: Request, doc_id: str) -> dict:
-    return _full(_get(request, doc_id))
+    """A document with your role on it, its space, the pages above it and under it."""
+    docs = _docs(request)
+    doc = _get(request, doc_id)
+    return _full({**doc, **docs.place_of(doc)})
 
 
 @router.put("/documents/{doc_id}")
 async def save_document(request: Request, doc_id: str, body: DocumentPatch) -> dict:
+    _get(request, doc_id, "editor")
     try:
         doc = _docs(request).save(
             doc_id,
@@ -126,10 +414,19 @@ async def save_document(request: Request, doc_id: str, body: DocumentPatch) -> d
     return {k: doc[k] for k in ("id", "title", "version", "updated_at", "updated_by")}
 
 
+@router.post("/documents/{doc_id}/move")
+async def move_document(request: Request, doc_id: str, body: Move) -> dict:
+    """Put a page under another page, or at the top of a space; the pages under it go too."""
+    docs = _docs(request)
+    doc = _run(docs.move, doc_id, body.space, body.parent, body.index)
+    return {k: doc[k] for k in ("id", "title", "space_id", "parent_id", "position")}
+
+
 @router.delete("/documents/{doc_id}", status_code=204)
 async def delete_document(request: Request, doc_id: str, forever: bool = False) -> Response:
+    """Move a page (and the pages under it) to the trash; ``forever`` from the trash."""
     docs = _docs(request)
-    done = docs.db.purge(doc_id) if forever else docs.trash(doc_id)
+    done = _run(docs.purge, doc_id) if forever else _run(docs.trash, doc_id)
     if not done:
         raise HTTPException(404, "No such document" + (" in the trash" if forever else ""))
     return Response(status_code=204)
@@ -137,7 +434,7 @@ async def delete_document(request: Request, doc_id: str, forever: bool = False) 
 
 @router.post("/documents/{doc_id}/restore")
 async def restore_document(request: Request, doc_id: str) -> dict:
-    if not _docs(request).untrash(doc_id):
+    if not _run(_docs(request).untrash, doc_id):
         raise HTTPException(404, "No such document in the trash")
     return _full(_get(request, doc_id))
 
@@ -153,6 +450,7 @@ async def list_revisions(request: Request, doc_id: str) -> list[dict]:
 
 @router.get("/documents/{doc_id}/revisions/{rev_id}")
 async def get_revision(request: Request, doc_id: str, rev_id: str) -> dict:
+    _get(request, doc_id)
     rev = _docs(request).db.revision(doc_id, rev_id)
     if rev is None:
         raise HTTPException(404, "No such revision")
@@ -162,12 +460,13 @@ async def get_revision(request: Request, doc_id: str, rev_id: str) -> dict:
 @router.post("/documents/{doc_id}/revisions/{rev_id}/restore")
 async def restore_revision(request: Request, doc_id: str, rev_id: str) -> dict:
     docs = _docs(request)
+    _get(request, doc_id, "editor")
     rev = docs.db.revision(doc_id, rev_id)
     if rev is None:
         raise HTTPException(404, "No such revision")
     stamp = f"version {rev['version']}"
     doc = docs.save(
-        doc_id, title=rev["title"], html=rev["html"], author="you",
+        doc_id, title=rev["title"], html=rev["html"], author=_by(request),
         note=f"Restored {stamp}", new_revision=True,
     )  # fmt: skip
     return _full(doc)
@@ -204,7 +503,10 @@ async def export_document(
 
 
 @router.post("/import", status_code=201)
-async def import_document(request: Request, file: UploadFile = File(...)) -> dict:  # noqa: B008
+async def import_document(
+    request: Request, file: UploadFile = File(...),  # noqa: B008
+    space: str | None = Query(None, max_length=40), parent: str | None = Query(None, max_length=40),
+) -> dict:  # fmt: skip
     data = await file.read(MAX_UPLOAD + 1)
     if len(data) > MAX_UPLOAD:
         raise HTTPException(413, "That file is too big (20 MB at most).")
@@ -212,9 +514,8 @@ async def import_document(request: Request, file: UploadFile = File(...)) -> dic
         title, html = files.import_file(file.filename or "Imported", data, _images(request))
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
-    return _full(
-        _docs(request).create(title, html, author="import", note=f"Imported {file.filename}")
-    )
+    return _full(_run(_docs(request).create, title, html, _by(request),
+                      f"Imported {file.filename}", space=space, parent=parent))  # fmt: skip
 
 
 # ---- images ----
@@ -277,6 +578,16 @@ def threads(doc: dict, comments: list[dict]) -> list[dict]:
     return list(out.values())
 
 
+def _own_or_edit(request: Request, doc_id: str, comment_id: str) -> None:
+    """A comment's author, or an editor of the document, may resolve or delete it."""
+    doc = _get(request, doc_id)
+    if doc["role"] in ("owner", "editor"):
+        return
+    c = next((c for c in _docs(request).db.comments(doc_id) if c["id"] == comment_id), None)
+    if c is None or c["author"].lower() != _by(request).lower():
+        raise HTTPException(403, "Only its author or an editor of the document can do that.")
+
+
 @router.get("/documents/{doc_id}/comments")
 async def list_comments(request: Request, doc_id: str) -> list[dict]:
     doc = _get(request, doc_id)
@@ -286,20 +597,21 @@ async def list_comments(request: Request, doc_id: str) -> list[dict]:
 @router.post("/documents/{doc_id}/comments", status_code=201)
 async def add_comment(request: Request, doc_id: str, body: NewComment) -> dict:
     docs = _docs(request)
-    _get(request, doc_id)
+    _get(request, doc_id)  # viewers comment too
     if body.thread and not any(c["id"] == body.thread for c in docs.db.comments(doc_id)):
         raise HTTPException(404, "No such comment thread")
-    c = docs.db.add_comment(doc_id, "you", body.body.strip(), body.thread, body.quote)
-    docs.events.publish(doc_id, {"type": "comments", "by": "you"})
+    c = docs.db.add_comment(doc_id, _by(request), body.body.strip(), body.thread, body.quote)
+    docs.events.publish(doc_id, {"type": "comments", "by": _by(request)})
     return c
 
 
 @router.patch("/documents/{doc_id}/comments/{thread}")
 async def resolve_thread(request: Request, doc_id: str, thread: str, body: ThreadPatch) -> dict:
     docs = _docs(request)
+    _own_or_edit(request, doc_id, thread)
     if not docs.db.resolve_thread(doc_id, thread, body.resolved):
         raise HTTPException(404, "No such comment thread")
-    docs.events.publish(doc_id, {"type": "comments", "by": "you"})
+    docs.events.publish(doc_id, {"type": "comments", "by": _by(request)})
     return {"id": thread, "resolved": body.resolved}
 
 
@@ -308,9 +620,10 @@ async def delete_comment(request: Request, doc_id: str, comment_id: str) -> Resp
     """Delete a reply, or a whole thread by its first comment. The editor removes the
     thread's highlight from the text itself (it may hold unsaved edits)."""
     docs = _docs(request)
+    _own_or_edit(request, doc_id, comment_id)
     if not docs.db.delete_comment(doc_id, comment_id):
         raise HTTPException(404, "No such comment")
-    docs.events.publish(doc_id, {"type": "comments", "by": "you"})
+    docs.events.publish(doc_id, {"type": "comments", "by": _by(request)})
     return Response(status_code=204)
 
 
@@ -330,7 +643,7 @@ async def list_suggestions(request: Request, doc_id: str) -> list[dict]:
 async def resolve_suggestions(
     request: Request, doc_id: str, action: Literal["accept", "reject"], body: SuggestionIds
 ) -> dict:
-    doc = _get(request, doc_id)
+    doc = _get(request, doc_id, "editor")
     ids = set(body.ids) if body.ids is not None else None
     fn = suggest.accepted if action == "accept" else suggest.rejected
     html = fn(doc["html"], ids)
@@ -339,7 +652,9 @@ async def resolve_suggestions(
     n = len(ids) if ids is not None else len(suggest.listing(doc["html"]))
     verb = "Accepted" if action == "accept" else "Rejected"
     note = f"{verb} {n} suggestion{'s' if n != 1 else ''}"
-    return _full(_docs(request).save(doc_id, html=html, author="you", note=note, new_revision=True))
+    saved = _docs(request).save(doc_id, html=html, author=_by(request), note=note,
+                                new_revision=True)  # fmt: skip
+    return _full(saved)
 
 
 # ---- conversions (for the editor's AI help) ----
@@ -392,6 +707,7 @@ async def get_settings(request: Request) -> dict:
 
 @router.put("/settings")
 async def put_settings(request: Request, body: SettingsPatch) -> dict:
+    _admin(request)
     if body.ai_model is not None:
         _docs(request).db.set_setting("ai_model", body.ai_model.strip())
     return await get_settings(request)
@@ -462,8 +778,22 @@ async def collab(ws: WebSocket, doc_id: str) -> None:
 async def events(request: Request, document: str | None = None) -> StreamingResponse:
     """Server-sent events: {"type": "created" | "changed" | "deleted", "document", "version",
     "by"} for one document, or for all of them."""
-    hub = _docs(request).events
+    docs = _docs(request)
+    hub = docs.events
     channel = document or ALL
+    if document:
+        _get(request, document)
+    actor = _actor(request)
+
+    def visible(event: dict) -> bool:
+        """Only changes to what this person can see (a space's own events: its members)."""
+        if actor.service:
+            return True
+        d = docs.db.get(event.get("document") or "", deleted=True)
+        if d is not None:
+            return docs.access.page_role(d, actor) is not None
+        sp = docs.db.space(event.get("space"))
+        return sp is not None and docs.access.space_role(sp, actor) is not None
 
     async def stream():
         q = hub.subscribe(channel)
@@ -471,11 +801,12 @@ async def events(request: Request, document: str | None = None) -> StreamingResp
             yield "retry: 3000\n\n"
             while not await request.is_disconnected():
                 try:
-                    event = await asyncio.wait_for(q.get(), 15)
+                    event = await asyncio.wait_for(q.get(), 5)
                 except TimeoutError:
                     yield ": ping\n\n"
                     continue
-                yield f"data: {json.dumps(event)}\n\n"
+                if visible(event):
+                    yield f"data: {json.dumps(event)}\n\n"
         finally:
             hub.unsubscribe(channel, q)
 

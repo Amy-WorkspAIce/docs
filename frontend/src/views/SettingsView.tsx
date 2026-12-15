@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { getPref, setPref, type Api, type SystemInfo } from "../api";
+import { getPref, setPref, type Api, type Me, type SystemInfo } from "../api";
 import { SuiteThemeNote, useSuiteTheme } from "../suite/theme";
 import { myName } from "./EditorView";
+import { ServiceKeys } from "./ServiceKeys";
 
 type Theme = "dark" | "light" | "system";
 
@@ -10,7 +11,8 @@ function applyTheme(theme: Theme) {
   else document.documentElement.setAttribute("data-theme", theme);
 }
 
-export function SettingsView({ api, onSignOut }: { api: Api; onSignOut: () => void }) {
+export function SettingsView({ api, me, onSignOut }: { api: Api; me: Me | null; onSignOut: () => void }) {
+  const account = me && !me.service;
   const [info, setInfo] = useState<SystemInfo | null>(null);
   const [theme, setTheme] = useState<Theme>(((getPref("theme") as Theme) || "dark"));
   const suite = useSuiteTheme();
@@ -75,6 +77,20 @@ export function SettingsView({ api, onSignOut }: { api: Api; onSignOut: () => vo
         )}
       </section>
 
+      {account ? (
+        <section className="card setting">
+          <h2>Your account</h2>
+          <p className="muted small">
+            You're signed in as <strong>{me.username}</strong> ({me.role}) through the hub. You see your own space, the spaces and pages
+            shared with you, and spaces shared with everyone; what you change is saved under your name.
+          </p>
+          <div>
+            <button className="secondary" onClick={onSignOut}>
+              Sign out
+            </button>
+          </div>
+        </section>
+      ) : (
       <section className="card setting">
         <h2>Editing together</h2>
         <label className="field">
@@ -90,6 +106,9 @@ export function SettingsView({ api, onSignOut }: { api: Api; onSignOut: () => vo
           <span className="muted small">Shown next to your cursor when someone else has the same document open (this browser only).</span>
         </label>
       </section>
+      )}
+
+      {(!me || me.service || me.role === "admin") && <ServiceKeys api={api} />}
 
       <section className="card setting">
         <h2>Appearance</h2>
@@ -114,6 +133,7 @@ export function SettingsView({ api, onSignOut }: { api: Api; onSignOut: () => vo
         )}
       </section>
 
+      {!account && (
       <section className="card setting">
         <h2>API key</h2>
         <p className="muted small">
@@ -126,6 +146,7 @@ export function SettingsView({ api, onSignOut }: { api: Api; onSignOut: () => vo
           </button>
         </div>
       </section>
+      )}
 
       <section className="card setting">
         <h2>About</h2>

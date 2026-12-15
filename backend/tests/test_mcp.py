@@ -39,7 +39,8 @@ def test_protocol(client, mcp):
                           "replace_section", "add_to_document", "rewrite_document", "delete_document",
                           "add_chart", "add_image", "list_comments", "add_comment", "reply_comment",
                           "resolve_comment", "list_suggestions", "accept_suggestions",
-                          "reject_suggestions"}  # fmt: skip
+                          "reject_suggestions", "list_spaces", "read_space", "create_space",
+                          "move_document"}  # fmt: skip
     assert tools["read_document"]["annotations"]["readOnlyHint"] is True
     assert tools["edit_document"]["annotations"]["destructiveHint"] is False
     assert tools["delete_document"]["annotations"]["destructiveHint"] is True
@@ -134,6 +135,7 @@ def test_amys_edits_reach_open_editors(client, mcp):
     every = docs.events.subscribe("*")
     mcp.call("edit_document", document=doc_id, find="hi", replace="hello")
     event = one.get_nowait()
+    assert event.pop("space")  # which space it's in, so space trees can refresh
     assert event == {
         "document": doc_id,
         "type": "changed",

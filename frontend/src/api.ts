@@ -32,6 +32,28 @@ export function takeKeyFromUrl(): void {
   history.replaceState(null, "", window.location.pathname + window.location.search);
 }
 
+/** The hub's Open button signs you in with your own account: a one-time token after
+ * "#amy-id=", exchanged here for a Docs session (kept like a key). Returns an error to show. */
+export async function takeIdentityFromUrl(): Promise<string> {
+  const match = window.location.hash.match(/amy-id=([^&]+)/);
+  if (!match) return "";
+  history.replaceState(null, "", window.location.pathname + window.location.search);
+  try {
+    const resp = await fetch("/api/auth/hub", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token: decodeURIComponent(match[1]) }),
+    });
+    const body = await resp.json();
+    if (!resp.ok) return typeof body.detail === "string" ? body.detail : "Couldn't sign you in.";
+    setApiKey(body.session);
+    if (body.user?.username) setPref("name", body.user.username);
+    return "";
+  } catch {
+    return "Couldn't reach Docs to sign you in.";
+  }
+}
+
 export class AuthError extends Error {}
 
 /** Saving lost a race: the document changed since the editor loaded it. */
@@ -75,11 +97,40 @@ export class Api {
   }
 
   system = () => this.request<SystemInfo>("/api/system");
-  documents = (q = "", trash = false) =>
-    this.request<DocSummary[]>(`/api/documents?q=${encodeURIComponent(q)}${trash ? "&trash=true" : ""}`);
+  private send<T>(method: string, path: string, body?: unknown) {
+    return this.request<T>(path, { method, body: body === undefined ? undefined : JSON.stringify(body) });
+  }
+
+  // Who you are, spaces and sharing
+  me = () => this.request<Me>("/api/me");
+  users = () => this.request<{ username: string; role: string }[]>("/api/users");
+  signOut = () => this.send<{ signed_out: boolean }>("POST", "/api/auth/sign-out");
+  spaces = () => this.request<Space[]>("/api/spaces");
+  space = (key: string) => this.request<SpaceTree>(`/api/spaces/${encodeURIComponent(key)}`);
+  createSpace = (body: { key: string; name: string; description?: string }) => this.send<Space>("POST", "/api/spaces", body);
+  updateSpace = (key: string, patch: { name?: string; description?: string; home_id?: string | null; archived?: boolean }) =>
+    this.send<Space>("PATCH", `/api/spaces/${encodeURIComponent(key)}`, patch);
+  shares = (kind: ShareKind, ref: string) => this.request<ShareInfo>(`/api/shares/${kind}/${encodeURIComponent(ref)}`);
+  share = (kind: ShareKind, ref: string, username: string, role: "viewer" | "editor") =>
+    this.send<{ shares: Share[] }>("PUT", `/api/shares/${kind}/${encodeURIComponent(ref)}`, { username, role });
+  unshare = (kind: ShareKind, ref: string, username: string) =>
+    this.send<{ shares: Share[] }>("DELETE", `/api/shares/${kind}/${encodeURIComponent(ref)}?username=${encodeURIComponent(username)}`);
+  shared = () => this.request<SharedWithMe>("/api/shared");
+  move = (id: string, to: { space?: string; parent?: string | null; index?: number }) =>
+    this.send<{ id: string; space_id: string; parent_id: string | null }>("POST", `/api/documents/${id}/move`, to);
+  serviceKeys = () => this.request<ServiceKey[]>("/api/service-keys");
+  createServiceKey = (body: { name: string; spaces: string[]; role: "viewer" | "editor" }) =>
+    this.send<ServiceKey & { key: string }>("POST", "/api/service-keys", body);
+  scopeServiceKey = (id: string, body: { spaces: string[]; role: "viewer" | "editor" }) =>
+    this.send<ServiceKey>("PUT", `/api/service-keys/${id}`, body);
+  rotateServiceKey = (id: string) => this.send<{ key: string }>("POST", `/api/service-keys/${id}/rotate`);
+  revokeServiceKey = (id: string) => this.send<void>("DELETE", `/api/service-keys/${id}`);
+
+  documents = (q = "", trash = false, space = "") =>
+    this.request<DocSummary[]>(`/api/documents?q=${encodeURIComponent(q)}${trash ? "&trash=true" : ""}${space ? `&space=${encodeURIComponent(space)}` : ""}`);
   document = (id: string) => this.request<Doc>(`/api/documents/${id}`);
-  create = (title = "Untitled", html = "") =>
-    this.request<Doc>("/api/documents", { method: "POST", body: JSON.stringify({ title, html }) });
+  create = (title = "Untitled", html = "", where: { space?: string; parent?: string } = {}) =>
+    this.request<Doc>("/api/documents", { method: "POST", body: JSON.stringify({ title, html, ...where }) });
   save = (id: string, patch: { title?: string; html?: string; base_version?: number; client?: string }) =>
     this.request<Saved>(`/api/documents/${id}`, { method: "PUT", body: JSON.stringify(patch) });
   trash = (id: string) => this.request<void>(`/api/documents/${id}`, { method: "DELETE" });
@@ -131,10 +182,10 @@ export class Api {
     }
   }
 
-  importFile = (file: File) => {
+  importFile = (file: File, space = "") => {
     const form = new FormData();
     form.append("file", file);
-    return this.request<Doc>("/api/import", { method: "POST", body: form });
+    return this.request<Doc>(`/api/import${space ? `?space=${encodeURIComponent(space)}` : ""}`, { method: "POST", body: form });
   };
 
   /** Download an export through fetch (it needs the key header), then save it. */
@@ -159,9 +210,56 @@ export type DocSummary = {
   updated_at: number;
   updated_by: string;
   deleted_at: number | null;
+  space_id?: string | null;
+  parent_id?: string | null;
 };
 
-export type Doc = Omit<DocSummary, "preview"> & { html: string };
+export type Role = "owner" | "editor" | "viewer";
+export type PageRef = { id: string; title: string };
+
+export type Doc = Omit<DocSummary, "preview"> & {
+  html: string;
+  role?: Role;
+  space?: { id: string; key: string; name: string; personal: number | boolean; owner: string | null; home_id: string | null } | null;
+  ancestors?: PageRef[];
+  children?: PageRef[];
+};
+
+export type Me = { username: string; role: string; service: boolean; owner: string | null; accounts: boolean; personal_space: string | null };
+
+export type Space = {
+  id: string;
+  key: string;
+  name: string;
+  description: string;
+  owner: string | null;
+  personal: boolean;
+  home_id: string | null;
+  role: Role | "guest";
+  updated_at: number;
+};
+
+export type TreePage = { id: string; title: string; parent_id: string | null; position: number; updated_at: number; updated_by: string };
+export type SpaceTree = { space: Space; pages: TreePage[] };
+
+export type ShareKind = "space" | "page";
+export type Share = { username: string; role: "viewer" | "editor"; created_at: number; created_by: string };
+export type ShareInfo = { owner: string | null; shares: Share[]; can_share: boolean; space_shares: Share[] | null };
+export type SharedWithMe = {
+  spaces: { id: string; key: string; name: string; owner: string; role: string; shared_by: string }[];
+  pages: { id: string; title: string; space: string | null; updated_at: number; role: string; shared_by: string }[];
+};
+
+export type ServiceKey = {
+  id: string;
+  name: string;
+  hint: string;
+  created_by: string;
+  created_at: number;
+  last_used_at: number | null;
+  from_hub: boolean;
+  spaces: { key: string; name: string; role: string }[];
+};
 
 export type Saved = Pick<Doc, "id" | "title" | "version" | "updated_at" | "updated_by">;
 
@@ -202,7 +300,14 @@ export type Revision = {
   updated_at: number;
 };
 
-export type ChangeEvent = { type: "created" | "changed" | "deleted" | "comments"; document: string; version?: number; by?: string; client?: string | null };
+export type ChangeEvent = {
+  type: "created" | "changed" | "deleted" | "comments" | "moved" | "space";
+  document: string;
+  space?: string | null;
+  version?: number;
+  by?: string;
+  client?: string | null;
+};
 
 export function whoDid(by: string): string {
   return by === "amy" ? "Amy" : by === "you" ? "You" : by === "import" ? "Imported" : by;

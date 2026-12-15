@@ -17,9 +17,16 @@ import { CommentMark, ResizableImage, SuggestDelete, SuggestInsert, Suggesting, 
 import { Icon } from "../icons";
 import { AiPanel, CommentsPanel, SuggestionsPanel, type AiJob, type Draft } from "./Panels";
 import { Revisions } from "./Revisions";
+import { MoveDialog, ShareButton } from "./ShareViews";
 import { ExportMenu, Toolbar, imagesIn } from "./Toolbar";
 
-type Props = { api: Api; id: string; onError: (e: unknown) => void; go: (r: Route, replace?: boolean) => void };
+type Props = {
+  api: Api;
+  id: string;
+  onError: (e: unknown) => void;
+  go: (r: Route, replace?: boolean) => void;
+  onSpace?: (key: string | null) => void; // the space the page is in, for the sidebar
+};
 type Session = { mode: "collab"; provider: CollabProvider; welcome: Welcome } | { mode: "classic" };
 type Status = "saved" | "unsaved" | "saving" | "offline";
 type Panel = "history" | "comments" | "suggestions" | null;
@@ -65,7 +72,12 @@ export function EditorView(props: Props) {
       .connect()
       .then((welcome) => {
         if (cancelled) provider.destroy();
-        else setSession({ mode: "collab", provider, welcome });
+        // A viewer with nobody editing: there's no live text to follow (viewers never seed
+        // it), so show the saved page; it reloads when someone changes it.
+        else if (welcome.readonly && !welcome.seeded) {
+          provider.destroy();
+          setSession({ mode: "classic" });
+        } else setSession({ mode: "collab", provider, welcome });
       })
       .catch(() => {
         provider.destroy();
@@ -90,7 +102,7 @@ export function EditorView(props: Props) {
   );
 }
 
-function DocEditor({ api, id, onError, go, session, onReconnect }: Props & { session: Session; onReconnect: () => void }) {
+function DocEditor({ api, id, onError, go, onSpace, session, onReconnect }: Props & { session: Session; onReconnect: () => void }) {
   const provider = session.mode === "collab" ? session.provider : null;
   const [doc, setDoc] = useState<Doc | null>(null);
   const [ready, setReady] = useState(false);
@@ -107,6 +119,9 @@ function DocEditor({ api, id, onError, go, session, onReconnect }: Props & { ses
   const [aiReady, setAiReady] = useState<boolean | null>(null);
   const [job, setJob] = useState<AiJob | null>(null);
   const [people, setPeople] = useState<{ name: string; color: string }[]>([]);
+  const [moving, setMoving] = useState(false);
+  // Viewers read (and comment); only editors and the owner change the page.
+  const canEdit = !doc?.role || doc.role !== "viewer";
 
   const version = useRef(0);
   const dirty = useRef(false);
@@ -264,24 +279,25 @@ function DocEditor({ api, id, onError, go, session, onReconnect }: Props & { ses
         titleRef.current = d.title;
         setTitle(d.title);
         setDoc(d);
+        onSpace?.(d.space?.key ?? null);
         if (!provider) {
           show(d);
-          editor.setEditable(true, false);
+          editor.setEditable(d.role !== "viewer", false);
           setReady(true);
         } else {
           const seed = () => {
             editor.commands.setContent(d.html, { emitUpdate: false });
-            editor.setEditable(true, false);
+            editor.setEditable(d.role !== "viewer", false);
             setReady(true);
           };
           provider.onSeed = seed;
           if (session.mode === "collab" && session.welcome.seed) seed();
           else if (provider.hasState || (session.mode === "collab" && session.welcome.seeded)) {
-            editor.setEditable(true, false);
+            editor.setEditable(d.role !== "viewer", false);
             setReady(true);
           } else {
             provider.onState = () => {
-              editor.setEditable(true, false);
+              editor.setEditable(d.role !== "viewer", false);
               setReady(true);
             };
           }
@@ -520,14 +536,50 @@ function DocEditor({ api, id, onError, go, session, onReconnect }: Props & { ses
 
   if (!doc || !editor) return <div className="page muted">Loading…</div>;
 
+  async function addChild() {
+    try {
+      const child = await api.create("Untitled", "", { parent: id });
+      go({ view: "doc", id: child.id });
+    } catch (e) {
+      onError(e);
+    }
+  }
+
+  const pageLink = (p: { id: string; title: string }) => (
+    <a
+      key={p.id}
+      href={`/d/${p.id}`}
+      onClick={(e) => {
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+        e.preventDefault();
+        go({ view: "doc", id: p.id });
+      }}
+    >
+      {p.title || "Untitled"}
+    </a>
+  );
+
   return (
     <div className="editor-page">
       <style>{threadCss}</style>
       <header className="editor-head">
-        <button className="link" onClick={() => go({ view: "documents" })} title="All documents">
-          <Icon name="doc" /> Documents
-        </button>
-        <input className="doc-title-input" value={title} onChange={(e) => rename(e.target.value)} aria-label="Title" placeholder="Untitled" />
+        <nav className="crumbs" aria-label="Where this page is">
+          {doc.space ? (
+            <button className="link" onClick={() => go({ view: "space", key: doc.space!.key })} title="The space's front page">
+              <Icon name="space" /> {doc.space.personal && doc.role === "owner" ? "My documents" : doc.space.name}
+            </button>
+          ) : (
+            <button className="link" onClick={() => go({ view: "documents" })} title="All pages">
+              <Icon name="doc" /> Documents
+            </button>
+          )}
+          {(doc.ancestors ?? []).map((a) => (
+            <span key={a.id} className="crumb">
+              <Icon name="chevron" size={12} /> {pageLink(a)}
+            </span>
+          ))}
+        </nav>
+        <input className="doc-title-input" value={title} readOnly={!canEdit} onChange={(e) => rename(e.target.value)} aria-label="Title" placeholder="Untitled" />
         <span className={`save-status ${status}`} aria-live="polite">
           {status === "saved"
             ? `Saved · ${whoDid(doc.updated_by)} ${ago(doc.updated_at)}`
@@ -554,6 +606,12 @@ function DocEditor({ api, id, onError, go, session, onReconnect }: Props & { ses
           <button className={`secondary ${panel === "suggestions" ? "active" : ""}`} onClick={() => setPanel((p) => (p === "suggestions" ? null : "suggestions"))} title="Suggestions">
             <Icon name="suggest" /> {suggestionCount || ""}
           </button>
+          {doc.space && <ShareButton api={api} kind="page" target={id} onError={onError} />}
+          {canEdit && doc.space && (
+            <button className="secondary" title="Move this page (and the pages under it)" onClick={() => setMoving(true)}>
+              <Icon name="move" /> Move
+            </button>
+          )}
           <ExportMenu api={api} id={id} onError={onError} beforeExport={() => save()} />
           <button className={`secondary ${panel === "history" ? "active" : ""}`} onClick={() => setPanel((p) => (p === "history" ? null : "history"))} title="Version history">
             <Icon name="history" /> History
@@ -586,9 +644,19 @@ function DocEditor({ api, id, onError, go, session, onReconnect }: Props & { ses
           </button>
         </div>
       )}
+      {!canEdit && <div className="banner-row info-row">You can read and comment on this page; ask {doc.space?.owner ?? "its owner"} to make you an editor to change it.</div>}
+      {moving && doc.space && (
+        <MoveDialog
+          api={api}
+          page={{ id, title: title || "Untitled", space_key: doc.space.key }}
+          onClose={() => setMoving(false)}
+          onError={onError}
+          onMoved={() => api.document(id).then((d) => (setDoc(d), onSpace?.(d.space?.key ?? null))).catch(onError)}
+        />
+      )}
       {suggesting && <div className="banner-row info-row suggesting-row">Suggesting: your changes show as suggestions for others to accept or reject.</div>}
       {notice && <div className="banner-row info-row">{notice}</div>}
-      <Toolbar
+      {canEdit && <Toolbar
         editor={editor}
         onImages={(f) => void insertImages.current(f)}
         onComment={startComment}
@@ -596,7 +664,7 @@ function DocEditor({ api, id, onError, go, session, onReconnect }: Props & { ses
         aiReady={aiReady}
         suggesting={suggesting}
         onSuggesting={setSuggesting}
-      />
+      />}
       <div className="editor-body">
         <div className="doc-scroll">
           <article
@@ -610,6 +678,25 @@ function DocEditor({ api, id, onError, go, session, onReconnect }: Props & { ses
           >
             {!ready && <p className="muted small">Joining…</p>}
             <EditorContent editor={editor} />
+            {((doc.children ?? []).length > 0 || (canEdit && doc.space)) && (
+              <footer className="child-pages" contentEditable={false}>
+                <h2 className="label">Pages under this one</h2>
+                {(doc.children ?? []).length > 0 && (
+                  <ul>
+                    {doc.children!.map((c) => (
+                      <li key={c.id}>
+                        <Icon name="doc" /> {pageLink(c)}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {canEdit && doc.space && (
+                  <button className="link small" onClick={() => void addChild()}>
+                    <Icon name="plus" /> Add a page under this one
+                  </button>
+                )}
+              </footer>
+            )}
           </article>
           <Counts editor={editor} />
         </div>

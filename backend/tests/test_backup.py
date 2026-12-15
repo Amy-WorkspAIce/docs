@@ -23,6 +23,10 @@ def test_backup_and_export(client):
     assert r.status_code == 200, r.text
     z = zipfile.ZipFile(io.BytesIO(r.content))
     names = set(z.namelist())
-    for expected in ["documents/Plan- Q1.md", "documents/Plan- Q1.docx", "database/documents.json"]:
+    for expected in [
+        "documents/ME - My documents/Plan- Q1.md",
+        "documents/ME - My documents/Plan- Q1.docx",
+        "database/documents.json",
+    ]:
         assert expected in names, sorted(names)
     assert not any(n.startswith("secrets") for n in names)

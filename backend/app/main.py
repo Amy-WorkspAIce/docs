@@ -7,6 +7,7 @@ from contextlib import asynccontextmanager
 
 import httpx
 from amy_common.backup import apply_pending_restore, backup_router
+from amy_common.identity import Identity
 from amy_common.images import Images
 from amy_common.mcp import McpServer
 from fastapi import FastAPI
@@ -15,6 +16,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from app import __version__, export, routes, tools
+from app.access import Access
 from app.collab import Collab
 from app.config import Settings, get_settings
 from app.db import Database
@@ -43,9 +45,13 @@ def create_app(settings: Settings | None = None, http: httpx.AsyncClient | None 
     app.state.settings = settings
     app.state.api_key = load_or_create_api_key(settings)
     app.state.http = http or httpx.AsyncClient(timeout=30)
-    app.state.docs = Documents(Database(settings.data_dir / "docs.db"), Events())
+    db = Database(settings.data_dir / "docs.db")
+    app.state.identity = Identity(db.connect, settings.hub_secret, "docs", "Docs", "dcs_", "dsk_")
+    app.state.access = Access(db, app.state.identity)
+    app.state.docs = Documents(db, Events(), app.state.access)
+    app.state.docs.ensure_default()
     app.state.images = Images(settings.data_dir / "images")
-    app.state.collab = Collab(app.state.docs, app.state.api_key)
+    app.state.collab = Collab(app.state.docs, app.state.api_key, app.state.identity)
     app.state.mcp = McpServer(
         "Docs",
         __version__,
