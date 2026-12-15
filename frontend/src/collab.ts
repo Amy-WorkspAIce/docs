@@ -5,7 +5,7 @@
 import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate, removeAwarenessStates } from "y-protocols/awareness";
 import * as Y from "yjs";
 
-export type Welcome = { client: string; leader: boolean; seed: boolean; seeded: boolean; version: number; readonly?: boolean };
+export type Welcome = { client: string; leader: boolean; seed: boolean; seeded: boolean; version: number; readonly?: boolean; name?: string };
 export type CollabUser = { name: string; color: string };
 
 const DOC_UPDATE = 0;
@@ -30,7 +30,7 @@ export class CollabProvider {
   constructor(
     private docId: string,
     private key: string,
-    readonly user: CollabUser,
+    public user: CollabUser,
   ) {
     this.doc.on("update", (update: Uint8Array, origin: unknown) => {
       if (origin !== this) this.send(DOC_UPDATE, update);
@@ -70,6 +70,8 @@ export class CollabProvider {
             clearTimeout(timer);
             this.client = m.client;
             this.leader = m.leader;
+            // Signed in: you show as your account, whatever this browser's name setting says.
+            if (m.name && m.name !== this.user.name) this.user = { ...this.user, name: m.name };
             this.awareness.setLocalStateField("user", this.user);
             resolve(m as Welcome);
           } else if (m.type === "leader") {

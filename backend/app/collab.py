@@ -9,7 +9,8 @@ document open. The protocol is small and our own (one WebSocket per editor at
   API key, a session or a service key; someone who can only view the document joins
   ``readonly``: they get the changes, but what they send is dropped, and they never seed or
   save.
-- The server answers ``{"type": "welcome", "client", "leader", "seed", "seeded", "version"}``,
+- The server answers ``{"type": "welcome", "client", "leader", "seed", "seeded", "version",
+  "name"}`` (``name``: the account's, for signed-in people; others see that, not a typed one),
   then the room's current state as a binary update.
 - Binary frames: first byte 0 = a Yjs document update, 1 = an awareness update (cursors and
   names). The server merges document updates into its copy (pycrdt) so newcomers get the
@@ -99,8 +100,9 @@ class Collab:
             await _close(ws, 4404, "No such document")
             return
 
-        peer = Peer(uuid.uuid4().hex[:12], ws, str(hello.get("name") or "Someone")[:40],
-                    editor=role in ("owner", "editor"))  # fmt: skip
+        # Signed-in people (and bots) show as their account; a typed name only for the app's key.
+        name = str(hello.get("name") or "Someone")[:40] if actor.service else actor.username
+        peer = Peer(uuid.uuid4().hex[:12], ws, name, editor=role in ("owner", "editor"))
         room = self.rooms.setdefault(doc_id, Room(doc_id))
         async with room.lock:
             room.peers[peer.id] = peer
@@ -112,7 +114,7 @@ class Collab:
             await ws.send_text(json.dumps({
                 "type": "welcome", "client": peer.id, "leader": room.leader == peer.id,
                 "seed": seed, "seeded": room.seeded, "version": doc["version"],
-                "readonly": not peer.editor,
+                "readonly": not peer.editor, "name": peer.name,
             }))  # fmt: skip
             if room.seeded:
                 await ws.send_bytes(bytes([DOC_UPDATE]) + room.ydoc.get_update())

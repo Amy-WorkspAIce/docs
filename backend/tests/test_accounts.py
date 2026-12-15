@@ -219,9 +219,11 @@ def test_viewers_watch_but_dont_edit_live(hub):
     hub.put("/api/shares/space/ENG", headers=alex, json={"username": "sam", "role": "viewer"})
     sam_key = sam["Authorization"][7:]
     with hub.websocket_connect(f"/api/collab/{d['id']}") as ws:
-        ws.send_text(json.dumps({"type": "auth", "key": sam_key, "name": "Sam"}))
+        # A typed name can't pass for someone else: people show as their account (AMY-54).
+        ws.send_text(json.dumps({"type": "auth", "key": sam_key, "name": "alex"}))
         welcome = json.loads(ws.receive_text())
         assert welcome["readonly"] and not welcome["leader"] and not welcome["seed"]
+        assert welcome["name"] == "sam"
         ws.send_bytes(b"\x00junk")  # dropped: viewers don't change the document
     assert not hub.app.state.collab.rooms
     kim = signin(hub, "kim")
