@@ -11,6 +11,7 @@
   "key_env": "AMY_API_KEY",
   "identity_env": "AMY_HUB_SECRET",
   "mcp": "/mcp",
+  "files": "/api/files",
   "service_accounts": "/api/service-keys/hub",
   "requires": {
     "ai": {

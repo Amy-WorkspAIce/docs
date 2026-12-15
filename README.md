@@ -5,8 +5,11 @@ or Google Docs that **Amy can work in**. Ask in chat ("write a project brief", "
 section to my Q3 plan", "what did I decide in the offsite notes?") and Amy finds, reads, writes
 and edits your documents. Every change, yours or Amy's, is kept in the document's history.
 
-## Features (v0.7)
+## Features (v0.8)
 
+- **Files for Home** (v0.8): `GET/PATCH/DELETE /api/files` (from `amy_common.files`) lists the
+  pages you can see, with spaces as folders, so the Home app shows them next to files from the
+  other apps. Home calls it with a 5-minute access token from the hub, as you.
 - **Scopes for service accounts** (v0.7): every API route and Amy tool belongs to a scope
   (`pages:read`, `pages:write`, `comments:read`, `comments:write`, `spaces:admin`, `ai:use`; the
   list is in `amy-app.json` and `GET /api/scopes`). A service account only gets what its scopes

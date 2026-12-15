@@ -7,6 +7,7 @@ from contextlib import asynccontextmanager
 
 import httpx
 from amy_common.backup import apply_pending_restore, backup_router
+from amy_common.files import files_router
 from amy_common.identity import Identity
 from amy_common.images import Images
 from amy_common.mcp import McpServer
@@ -22,8 +23,9 @@ from app.collab import Collab
 from app.config import Settings, get_settings
 from app.confluence_import import Importer
 from app.db import Database
+from app.file_api import DocsFiles
 from app.scopes import SCOPES
-from app.security import load_or_create_api_key
+from app.security import load_or_create_api_key, require_api_key
 from app.service import Documents, Events
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -72,6 +74,7 @@ def create_app(settings: Settings | None = None, http: httpx.AsyncClient | None 
     app.include_router(backup_router(settings.data_dir, "docs", __version__, exporter=exporter))
     app.include_router(routes.public)
     app.include_router(routes.router)
+    app.include_router(files_router(DocsFiles(app.state.docs), require_api_key))
     app.include_router(routes.mcp)
     _mount_frontend(app, settings)
     return app
