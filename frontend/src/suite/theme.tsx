@@ -16,6 +16,8 @@ export type SuiteTheme = {
   brand: { name: string | null; logo: string | null };
   account_url: string;
   signed_in: boolean;
+  // Parts of this app the hub's admin turned on or off (AMY-87): feature id -> on.
+  features?: Record<string, boolean>;
 };
 
 const HUB = "amy.suite.hub";
@@ -128,14 +130,20 @@ export function useSuiteTheme(): SuiteTheme | null {
   );
 }
 
+/** Whether a part of the app is on (AMY-87). The hub's admin can turn parts off in
+ * Apps → Customize; everything is on without a hub, and for parts the hub doesn't know. */
+export function useFeature(id: string): boolean {
+  return useSuiteTheme()?.features?.[id] ?? true;
+}
+
 /** For an app's settings page, in place of its own theme picker when the hub sets the theme. */
 export function SuiteThemeNote({ suite }: { suite: SuiteTheme }) {
   return (
     <p className="muted small">
-      Your theme comes from the hub
-      {suite.signed_in ? "" : " (the suite's default: this browser isn't signed in to the hub)"}.{" "}
+      Your theme comes from the Admin Dashboard
+      {suite.signed_in ? "" : " (the suite's default: this browser isn't signed in to the Admin Dashboard)"}.{" "}
       <a href={suite.account_url} target="_blank" rel="noreferrer">
-        Change it in the hub
+        Change it in the Admin Dashboard
       </a>
     </p>
   );
