@@ -24,6 +24,7 @@ from app import __version__, convert, files, suggest, writer
 from app.access import Access, AccessError, Actor
 from app.confluence_import import MAX_ZIP_BYTES, ConfluenceError
 from app.db import Conflict
+from app.scopes import SCOPES
 from app.security import require_api_key
 from app.service import ALL, DocsError, Documents
 
@@ -176,6 +177,21 @@ async def shared(request: Request) -> dict:
 class KeyScope(BaseModel):
     spaces: list[str] = Field(min_length=1, max_length=200)  # space keys
     role: Literal["viewer", "editor"] = "editor"
+    # What it may do (GET /api/scopes); left out: reads for a viewer, everything for an editor
+    scopes: list[str] | None = Field(default=None, max_length=100)
+
+
+def _set_scopes(request: Request, key_id: str, scopes: list[str] | None, role: str,
+                keep: bool = False) -> list[str]:  # fmt: skip
+    """Give a key its scopes (or its role's, if none are given). Returns unknown scopes."""
+    ident = request.app.state.identity
+    if scopes is None:
+        if keep and ident.scopes_of(key_id) is not None:
+            return []
+        scopes = SCOPES.reads() if role == "viewer" else SCOPES.ids()
+    have, unknown = SCOPES.known(scopes)
+    ident.set_scopes(key_id, have)
+    return unknown
 
 
 class NewKey(KeyScope):
@@ -189,9 +205,9 @@ def _key_info(request: Request, row: dict) -> dict:
         sp = db.space(sid)
         if sp:
             spaces.append({"key": sp["key"], "name": sp["name"], "role": role})
-    return {k: row[k] for k in ("id", "name", "hint", "created_by", "created_at",
-                                "last_used_at")} | {"from_hub": row["created_by"] == "hub",
-                                                    "spaces": spaces}  # fmt: skip
+    info = {k: row[k] for k in ("id", "name", "hint", "created_by", "created_at", "last_used_at")}
+    return info | {"from_hub": row["created_by"] == "hub", "spaces": spaces,
+                   "scopes": ident.scopes_of(row["id"])}  # fmt: skip
 
 
 def _grant(request: Request, name: str, keys: list[str], role: str, check: bool = True) -> list:
@@ -232,7 +248,10 @@ async def create_service_key(request: Request, body: NewKey) -> dict:
         sp = _docs(request).db.space(k)
         if sp is None or _access(request).space_role(sp) != "owner":
             raise HTTPException(403, f"Only the owner of {k} can give a bot access to it.")
+    if body.scopes is not None and (bad := SCOPES.known(body.scopes)[1]):
+        raise HTTPException(400, f"Docs has no scope {', '.join(bad)}.")
     key, row = _run(request.app.state.identity.create_service_key, body.name, _by(request))
+    _set_scopes(request, row["id"], body.scopes, body.role)
     _grant(request, row["name"], body.spaces, body.role)
     return {"key": key, **_key_info(request, row)}
 
@@ -241,6 +260,10 @@ async def create_service_key(request: Request, body: NewKey) -> dict:
 async def scope_service_key(request: Request, key_id: str, body: KeyScope) -> dict:
     _admin(request)
     row = _run(request.app.state.identity.service_key_row, key_id)
+    if body.scopes is not None:
+        if bad := SCOPES.known(body.scopes)[1]:
+            raise HTTPException(400, f"Docs has no scope {', '.join(bad)}.")
+        _set_scopes(request, key_id, body.scopes, body.role)
     _grant(request, row["name"], body.spaces, body.role)
     return _key_info(request, row)
 
@@ -272,13 +295,38 @@ async def put_hub_account(request: Request, hub_id: str, body: HubAccount) -> di
         raise HTTPException(403, "Only the hub sets service accounts.")
     row = _run(request.app.state.identity.put_hub_account, hub_id, body.name, body.key_hash)
     notes: list[str] = []
+    role = body.grants.get("role") or "viewer"
+    if role not in ("viewer", "editor"):
+        raise HTTPException(400, "The role is viewer or editor.")
+    if "scopes" in body.grants:
+        unknown = _set_scopes(request, row["id"], list(body.grants["scopes"] or []), role)
+        notes += [f"Docs has no scope {s}" for s in unknown]
+    else:
+        _set_scopes(request, row["id"], None, role, keep=True)
     spaces = body.grants.get("spaces", body.grants.get("projects"))
     if spaces is not None:
-        role = body.grants.get("role") or "viewer"
-        if role not in ("viewer", "editor"):
-            raise HTTPException(400, "The role is viewer or editor.")
-        notes = _grant(request, row["name"], list(spaces), role, check=False)
+        notes += _grant(request, row["name"], list(spaces), role, check=False)
     return {"name": row["name"], "notes": notes}
+
+
+@router.get("/scopes")
+async def scopes() -> list[dict]:
+    """Everything a service account can be given (also in the app's manifest)."""
+    return SCOPES.manifest()
+
+
+@router.get("/service-accounts/me")
+async def service_account_me(request: Request) -> dict:
+    """Who this key is and what it may do (``scopes`` null: not limited). Any key can ask."""
+    actor = _actor(request)
+    spaces = None
+    if actor.bot:
+        db = _docs(request).db
+        ids = request.app.state.identity.bot_items("space", actor.username)
+        spaces = sorted(sp["key"] for sid in ids if (sp := db.space(sid)))
+    scopes = sorted(actor.scopes) if actor.scopes is not None else None
+    return {"username": actor.username, "role": actor.role, "app": "docs", "scopes": scopes,
+            "spaces": spaces}  # fmt: skip
 
 
 @router.delete("/service-keys/hub/{hub_id}", status_code=204)

@@ -5,8 +5,13 @@ or Google Docs that **Amy can work in**. Ask in chat ("write a project brief", "
 section to my Q3 plan", "what did I decide in the offsite notes?") and Amy finds, reads, writes
 and edits your documents. Every change, yours or Amy's, is kept in the document's history.
 
-## Features (v0.6)
+## Features (v0.7)
 
+- **Scopes for service accounts** (v0.7): every API route and Amy tool belongs to a scope
+  (`pages:read`, `pages:write`, `comments:read`, `comments:write`, `spaces:admin`, `ai:use`; the
+  list is in `amy-app.json` and `GET /api/scopes`). A service account only gets what its scopes
+  allow, in the spaces it was given; keys, backups and settings are never open to one. Without
+  `pages:write` it only watches live editing. Keys from before keep their role's scopes.
 - **Import from Confluence** (Settings): from Confluence Cloud (site, email and an API token,
   used only while the import runs) or a space's HTML export (zip, also from Server and Data
   Center). Each space comes in as a space here with its page tree in the same order, page
@@ -105,7 +110,9 @@ bot: the spaces it's scoped to). Spaces are named by key or id.
 | GET | `/api/shared` | Spaces and pages shared with you. |
 | GET/POST | `/api/service-keys` | Bots (admins); a new one `{name, spaces, role}` returns its key once. |
 | PUT/DELETE | `/api/service-keys/{id}` | Change its spaces and role; revoke. `POST …/{id}/rotate` gives a new key. |
-| PUT/DELETE | `/api/service-keys/hub/{id}` | The hub's service accounts (`{name, key_hash, grants: {spaces, role}}`; API key only). |
+| PUT/DELETE | `/api/service-keys/hub/{id}` | The hub's service accounts (`{name, key_hash, grants: {spaces, role, scopes}}`; API key only). Unknown scopes come back in `notes`. |
+| GET | `/api/scopes` | Everything a service account can be given. |
+| GET | `/api/service-accounts/me` | Who this key is, its `scopes` (null: not limited) and spaces. |
 | GET/POST | `/api/documents` | List (`?q=` searches, `?space=`, `?trash=true`) or create (`{title, html?, markdown?, space?, parent?}`). |
 | POST | `/api/documents/{id}/move` | `{space?, parent?, index?}`: move it (and the pages under it). |
 | GET/PUT/DELETE | `/api/documents/{id}` | Read (with `role`, `space`, `ancestors`, `children`); save `{title?, html?, base_version?}` (409 with the current document if it changed since `base_version`); move to trash with the pages under it (`?forever=true` from the trash: the space's owner). |

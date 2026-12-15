@@ -22,6 +22,7 @@ from app.collab import Collab
 from app.config import Settings, get_settings
 from app.confluence_import import Importer
 from app.db import Database
+from app.scopes import SCOPES
 from app.security import load_or_create_api_key
 from app.service import Documents, Events
 
@@ -49,6 +50,7 @@ def create_app(settings: Settings | None = None, http: httpx.AsyncClient | None 
     app.state.http = http or httpx.AsyncClient(timeout=30)
     db = Database(settings.data_dir / "docs.db")
     app.state.identity = Identity(db.connect, settings.hub_secret, "docs", "Docs", "dcs_", "dsk_")
+    _scope_older_keys(app.state.identity)
     app.state.access = Access(db, app.state.identity)
     app.state.docs = Documents(db, Events(), app.state.access)
     app.state.docs.ensure_default()
@@ -62,6 +64,7 @@ def create_app(settings: Settings | None = None, http: httpx.AsyncClient | None 
         __version__,
         tools.INSTRUCTIONS,
         tools.tools(app.state.docs, app.state.images, lambda: app.state.http),
+        scopes=SCOPES,
     )
 
     app.add_middleware(GZipMiddleware, minimum_size=2048)
@@ -117,3 +120,11 @@ class ImmutableStaticFiles(StaticFiles):
         if response.status_code == 200:
             response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
         return response
+
+
+def _scope_older_keys(identity: Identity) -> None:
+    """Keys from before scopes (0.7) get them from their role, once: viewer reads, editor all."""
+    for k in identity.service_keys():
+        if k["scopes"] is None:
+            editor = "editor" in identity.bot_items("space", k["name"]).values()
+            identity.set_scopes(k["id"], SCOPES.ids() if editor else SCOPES.reads())

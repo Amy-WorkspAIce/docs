@@ -1,6 +1,6 @@
 [project]
 name = "amy-docs"
-version = "0.6.0"
+version = "0.7.0"
 description = "Docs: documents for Amy-WorkspAIce, that Amy can read and edit."
 license = "AGPL-3.0-or-later"
 requires-python = ">=3.11"
@@ -9,7 +9,7 @@ dependencies = [
     "uvicorn[standard]>=0.30",
     "pydantic-settings>=2.4",
     "httpx>=0.27",
-    "amy-common[charts,images] @ https://github.com/Amy-WorkspAIce/common/archive/refs/tags/v0.3.0.tar.gz",
+    "amy-common[charts,images] @ https://github.com/Amy-WorkspAIce/common/archive/refs/tags/v0.4.0.tar.gz",
     "python-multipart>=0.0.9",
     "beautifulsoup4>=4.12",
     "markdownify>=0.13",

@@ -15,6 +15,7 @@ from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.config import Settings
+from app.scopes import SCOPES
 
 log = logging.getLogger(__name__)
 
@@ -62,5 +63,7 @@ async def require_api_key(
             headers={"WWW-Authenticate": "Bearer"},
         )
     request.state.actor = actor
+    request.state.scopes = actor.scopes
+    SCOPES.check(request)  # a service account only gets what its scopes allow (AMY-116)
     use(actor)
     return actor

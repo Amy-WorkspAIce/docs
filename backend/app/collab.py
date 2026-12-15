@@ -160,7 +160,11 @@ class Collab:
             return "owner"
         if doc.get("deleted_at") is not None:
             return None
-        return self.docs.access.page_role(doc, actor)
+        role = self.docs.access.page_role(doc, actor)
+        scopes = getattr(actor, "scopes", None)
+        if role in ("editor", "owner") and scopes is not None and "pages:write" not in scopes:
+            return "viewer"  # a service account without pages:write only watches
+        return role
 
     async def _leave(self, room: Room, peer: Peer) -> None:
         async with room.lock:
