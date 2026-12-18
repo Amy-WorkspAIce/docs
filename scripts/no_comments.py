@@ -1,8 +1,9 @@
 """Fail if code has comments (the suite's no-comments rule).
 
-Checks Python (by tokens, so docstrings are fine) and YAML, TOML, shell, Dockerfiles and ignore
-files (by lines). Linter directives such as ``noqa``, ``type: ignore`` and ``fmt: skip`` are
-allowed, and so are shebang and encoding lines. Frontend files are checked by
+Checks Python (by tokens, so docstrings are fine), SQL comments inside SQL strings, and YAML,
+TOML, shell, Dockerfiles and ignore files (by lines). Linter directives such as ``noqa``,
+``type: ignore`` and ``fmt: skip`` are allowed, and so are shebang and encoding lines.
+Frontend files are checked by
 ``scripts/no-comments.mjs``.
 
 Explain code with names and docstrings. A workaround or a to-do belongs on a card in the
@@ -25,6 +26,8 @@ DIRECTIVE = re.compile(
     r"|pragma:\s*no cover|pyright:\s*\S+)\s*)+$"
 )
 ALLOWED_LINE = re.compile(r"^#!|^#\s*-\*-|^#\s*syntax=|^#\s*escape=")
+SQL = re.compile(r"\b(CREATE|ALTER|SELECT|INSERT|UPDATE|DELETE)\b")
+SQL_DASH = re.compile(r"(^|[ \t])--[ \t]")
 LINE_BASED = re.compile(r"\.(ya?ml|toml|sh)$|(^|/)(Dockerfile[^/]*|\.gitignore|\.dockerignore)$")
 
 
@@ -33,8 +36,16 @@ def allowed(text: str) -> bool:
 
 
 def python_comments(src: str) -> list[tuple[int, str]]:
-    tokens = tokenize.generate_tokens(io.StringIO(src).readline)
-    return [(t.start[0], t.string) for t in tokens if t.type == tokenize.COMMENT]
+    """Python comments, and SQL comments inside SQL strings."""
+    found = []
+    for t in tokenize.generate_tokens(io.StringIO(src).readline):
+        if t.type == tokenize.COMMENT:
+            found.append((t.start[0], t.string))
+        elif t.type == tokenize.STRING and "\n" in t.string and SQL.search(t.string):
+            for i, line in enumerate(t.string.split("\n")):
+                if SQL_DASH.search(line):
+                    found.append((t.start[0] + i, "-- " + line.split("--", 1)[1].strip()))
+    return found
 
 
 def line_comments(src: str) -> list[tuple[int, str]]:

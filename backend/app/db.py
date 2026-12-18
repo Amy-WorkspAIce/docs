@@ -21,7 +21,7 @@ CREATE TABLE IF NOT EXISTS documents (
     id TEXT PRIMARY KEY,
     title TEXT NOT NULL,
     html TEXT NOT NULL DEFAULT '',
-    text TEXT NOT NULL DEFAULT '',  -- plain text, for search and previews
+    text TEXT NOT NULL DEFAULT '',
     version INTEGER NOT NULL DEFAULT 1,
     created_at REAL NOT NULL,
     updated_at REAL NOT NULL,
@@ -35,7 +35,7 @@ CREATE TABLE IF NOT EXISTS revisions (
     version INTEGER NOT NULL,
     title TEXT NOT NULL,
     html TEXT NOT NULL,
-    author TEXT NOT NULL,  -- you, amy, import, restore
+    author TEXT NOT NULL,
     note TEXT NOT NULL DEFAULT '',
     created_at REAL NOT NULL,
     updated_at REAL NOT NULL
@@ -44,12 +44,12 @@ CREATE INDEX IF NOT EXISTS revisions_by_document ON revisions(document_id, creat
 CREATE TABLE IF NOT EXISTS comments (
     id TEXT PRIMARY KEY,
     document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
-    thread TEXT NOT NULL,             -- the id of the thread's first comment
-    author TEXT NOT NULL,             -- you, amy
+    thread TEXT NOT NULL,
+    author TEXT NOT NULL,
     body TEXT NOT NULL,
-    quote TEXT NOT NULL DEFAULT '',   -- the text it was attached to, when it was made
+    quote TEXT NOT NULL DEFAULT '',
     created_at REAL NOT NULL,
-    resolved_at REAL                  -- on the first comment: the thread is resolved
+    resolved_at REAL
 );
 CREATE INDEX IF NOT EXISTS comments_by_document ON comments(document_id, thread, created_at);
 CREATE TABLE IF NOT EXISTS spaces (
@@ -57,9 +57,9 @@ CREATE TABLE IF NOT EXISTS spaces (
     key TEXT NOT NULL UNIQUE COLLATE NOCASE,
     name TEXT NOT NULL,
     description TEXT NOT NULL DEFAULT '',
-    owner TEXT,                      -- NULL before accounts (the first admin claims it)
+    owner TEXT,
     personal INTEGER NOT NULL DEFAULT 0,
-    home_id TEXT,                    -- the page the space opens on
+    home_id TEXT,
     created_at REAL NOT NULL,
     updated_at REAL NOT NULL,
     archived_at REAL

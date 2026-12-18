@@ -35,15 +35,15 @@ from app.db import new_id
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS confluence_imports (
-    source TEXT NOT NULL,          -- the Confluence site's host, or "zip"
-    space_key TEXT NOT NULL,       -- the Confluence space key
-    space_id TEXT NOT NULL,        -- the Docs space it went into
+    source TEXT NOT NULL,
+    space_key TEXT NOT NULL,
+    space_id TEXT NOT NULL,
     created_at REAL NOT NULL,
     PRIMARY KEY (source, space_key)
 );
 CREATE TABLE IF NOT EXISTS page_aliases (
     source TEXT NOT NULL,
-    page_id TEXT NOT NULL,         -- the Confluence page id
+    page_id TEXT NOT NULL,
     document_id TEXT NOT NULL,
     PRIMARY KEY (source, page_id)
 );

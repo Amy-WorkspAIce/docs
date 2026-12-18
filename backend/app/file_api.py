@@ -3,6 +3,7 @@
 from amy_common.files import FileError
 from amy_common.identity import AccessError
 
+from app.convert import to_markdown
 from app.service import DocsError, Documents
 
 
@@ -50,6 +51,11 @@ class DocsFiles:
             raise FileError("Pages live in a space: pick one.")
         doc = self._run(self.service.move, item_id, folder, None, None)
         return self._item(doc, self._spaces())
+
+    def text(self, item_id: str) -> dict:
+        doc = self._run(self.service.get, item_id, "viewer")
+        body = to_markdown(doc["html"]) if doc.get("html") else doc.get("text", "")
+        return self._item(doc, self._spaces()) | {"text": body}
 
     def delete(self, item_id: str) -> None:
         self._run(self.service.trash, item_id)

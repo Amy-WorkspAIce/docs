@@ -16,7 +16,7 @@ from urllib.parse import quote
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS attachments (
-    id TEXT PRIMARY KEY,           -- 32 hex characters: also the file's name on disk
+    id TEXT PRIMARY KEY,
     document_id TEXT,
     name TEXT NOT NULL,
     mime TEXT NOT NULL,
