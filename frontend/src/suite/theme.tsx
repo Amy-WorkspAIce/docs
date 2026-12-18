@@ -16,7 +16,6 @@ export type SuiteTheme = {
   brand: { name: string | null; logo: string | null };
   account_url: string;
   signed_in: boolean;
-  // Parts of this app the hub's admin turned on or off (AMY-87): feature id -> on.
   features?: Record<string, boolean>;
 };
 
@@ -88,7 +87,7 @@ export function applySuiteTheme(t: SuiteTheme): void {
     style.id = STYLE_ID;
   }
   style.textContent = t.css;
-  document.head.appendChild(style); // last in <head>, so it wins over the app's own styles
+  document.head.appendChild(style);
   current = t;
   write(CACHE, JSON.stringify(t));
   listeners.forEach((f) => f());

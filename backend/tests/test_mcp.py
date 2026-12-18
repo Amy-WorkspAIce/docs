@@ -47,7 +47,6 @@ def test_protocol(client, mcp):
     assert mcp.rpc("nope").json()["error"]["code"] == -32601
     assert mcp.rpc("ping").json()["result"] == {}
 
-    # The key is required, and web pages from elsewhere can't call it.
     assert (
         client.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "ping"}).status_code == 401
     )
@@ -63,7 +62,6 @@ def test_amy_writes_and_edits_a_document(client, mcp):
     assert not err and text.startswith('Created "Q3 plan"')
     doc_id = text.split("(id ")[1].split(")")[0]
 
-    # The user formats something Amy's Markdown can't express.
     doc = client.get(f"/api/documents/{doc_id}", headers=AUTH).json()
     styled = doc["html"].replace(
         "<p>Hiring is slow.</p>", '<p style="text-align: center">Hiring is slow.</p>'
@@ -75,7 +73,7 @@ def test_amy_writes_and_edits_a_document(client, mcp):
     found, _ = mcp.call("list_documents", query="hiring")
     assert "Hiring is slow" in found
 
-    read, _ = mcp.call("read_document", document="q3 plan")  # by title, any case
+    read, _ = mcp.call("read_document", document="q3 plan")
     assert "Headings: # Q3 plan / ## Goals / ## Risks" in read and "- Ship sheets" in read
     goals, _ = mcp.call("read_document", document=doc_id, section="goals")
     assert goals.endswith("## Goals\n\n- Ship docs\n- Ship sheets")
@@ -98,10 +96,10 @@ def test_amy_writes_and_edits_a_document(client, mcp):
     assert not err
 
     html = client.get(f"/api/documents/{doc_id}", headers=AUTH).json()["html"]
-    assert 'style="text-align: center"' in html  # untouched by Amy's edits elsewhere
+    assert 'style="text-align: center"' in html
     assert "Ship sheets and slides" in html and "Ship tasks" in html
     assert html.index("Ship tasks") < html.index("Risks") < html.index("Review in October")
-    assert html.count("<ul>") == 1  # the new bullet joined the Goals list
+    assert html.count("<ul>") == 1
 
     revs = client.get(f"/api/documents/{doc_id}/revisions", headers=AUTH).json()
     assert [r["author"] for r in revs][:3] == ["amy", "amy", "amy"]
@@ -135,7 +133,7 @@ def test_amys_edits_reach_open_editors(client, mcp):
     every = docs.events.subscribe("*")
     mcp.call("edit_document", document=doc_id, find="hi", replace="hello")
     event = one.get_nowait()
-    assert event.pop("space")  # which space it's in, so space trees can refresh
+    assert event.pop("space")
     assert event == {
         "document": doc_id,
         "type": "changed",

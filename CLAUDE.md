@@ -27,3 +27,8 @@ strategy repo). Read `docs/design.md` first.
 - Checks: `ruff check . && ruff format --check . && pytest` in `backend/`; `npm run build` in
   `frontend/`.
 - License is AGPL-3.0-or-later (public repo); only add dependencies with compatible licenses.
+- **No comments in code** (ADR-0018). Explain with clear names, and Python docstrings or JSDoc
+  on declarations. A workaround, to-do or known limit goes on a card in the AMY backlog, never
+  in a comment. Linter directives (`# noqa`, `# type: ignore`, `// @ts-expect-error`) are fine.
+  CI enforces it: `python scripts/no_comments.py` (Python, YAML, TOML, shell, Dockerfiles) and
+  `node ../scripts/no-comments.mjs` from `frontend/` (TS, JS, CSS, HTML).

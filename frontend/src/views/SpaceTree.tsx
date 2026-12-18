@@ -7,7 +7,7 @@ import { Icon } from "../icons";
 type Props = {
   api: Api;
   spaceKey: string;
-  current: string | null; // the open page
+  current: string | null;
   go: (r: Route) => void;
   onError: (e: unknown) => void;
 };
@@ -30,7 +30,6 @@ export function SpaceTree({ api, spaceKey, current, go, onError }: Props) {
   }, [api, spaceKey, onError]);
 
   useEffect(load, [load]);
-  // Pages added, renamed, moved or trashed (by anyone): refresh.
   useEffect(
     () =>
       follow(api, null, (e) => {
@@ -50,7 +49,6 @@ export function SpaceTree({ api, spaceKey, current, go, onError }: Props) {
     return m;
   }, [tree]);
 
-  // Open the branches above the page being shown.
   useEffect(() => {
     if (!tree || !current) return;
     const byId = new Map(tree.pages.map((p) => [p.id, p]));
@@ -211,7 +209,6 @@ export function SpaceTree({ api, spaceKey, current, go, onError }: Props) {
           className="tree"
           onDragOver={(e) => drag && e.preventDefault()}
           onDrop={(e) => {
-            // Dropped below every page: to the end of the space's top level.
             if (e.target === e.currentTarget && drag) {
               e.preventDefault();
               void api.move(drag, { space: spaceKey }).then(load, onError);

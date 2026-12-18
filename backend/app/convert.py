@@ -23,7 +23,7 @@ HEADINGS = {"h1", "h2", "h3", "h4", "h5", "h6"}
 class _Converter(MarkdownConverter):
     """Markdown the way people write it: # headings, - bullets, ``` code."""
 
-    def convert_li(self, el, text, parent_tags):  # task lists: ☐ / ☑ as [ ] / [x]
+    def convert_li(self, el, text, parent_tags):
         checked = el.get("data-checked")
         if el.get("data-type") == "taskItem" and checked is not None:
             box = "[x] " if checked == "true" else "[ ] "
@@ -40,7 +40,6 @@ def _to_md(html: str) -> str:
 def to_html(markdown: str) -> str:
     """Markdown as editor HTML."""
     soup = BeautifulSoup(_md.render(markdown or ""), "html.parser")
-    # Task lists: "- [ ] x" / "- [x] x" become the editor's task items.
     for ul in soup.find_all("ul"):
         items = ul.find_all("li", recursive=False)
         marks = [_task_mark(li) for li in items]
@@ -49,8 +48,6 @@ def to_html(markdown: str) -> str:
         ul["data-type"] = "taskList"
         for li, mark in zip(items, marks, strict=True):
             li["data-type"], li["data-checked"] = "taskItem", "true" if mark else "false"
-    # A paragraph that's only images becomes the images themselves (the editor's image
-    # blocks), so they can be addressed and moved like any other block.
     for p in soup.find_all("p"):
         kids = [k for k in p.contents if not _blank(k)]
         if kids and all(isinstance(k, Tag) and k.name == "img" for k in kids):
@@ -209,15 +206,12 @@ def find_replace(html: str, find: str, replace: str, replace_all: bool = False) 
     converted; the match must be unique unless ``replace_all``. Returns (html, count)."""
     if not find:
         raise EditError("Say what text to find.")
-    from app.suggest import accepted  # (a cycle at import time)
+    from app.suggest import accepted
 
     parts = blocks(html)
-    # Amy reads documents with suggestions accepted, so that's the text she quotes; a block she
-    # changes takes its suggestions as accepted.
     mds = [block_md(accepted(b)) for b in parts]
     hits = sum(md.count(find) for md in mds)
     if hits == 0:
-        # Matches that span blocks: fall back to the whole document as Markdown.
         whole = "\n\n".join(mds)
         count = whole.count(find)
         if count == 0:

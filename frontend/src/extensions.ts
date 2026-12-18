@@ -1,6 +1,3 @@
-// Editor extensions of our own: comment anchors, suggestions (track changes), and images
-// that can be resized and aligned. The HTML they produce is what the server stores and what
-// app/suggest.py reads (<span data-comment>, <ins|del data-suggestion data-by>).
 
 import { Extension, Mark, mergeAttributes, type Editor } from "@tiptap/core";
 import { Image } from "@tiptap/extension-image";
@@ -10,7 +7,6 @@ import type { EditorView } from "@tiptap/pm/view";
 
 export const newId = () => Math.random().toString(36).slice(2, 12);
 
-// ---- comments ----
 
 export const CommentMark = Mark.create({
   name: "comment",
@@ -51,7 +47,6 @@ export function threadsAt(state: EditorState, pos: number): string[] {
   return [...new Set(marks.filter((m) => m.type.name === "comment").map((m) => m.attrs.thread as string))];
 }
 
-// ---- suggestions ----
 
 const suggestionAttributes = {
   id: { default: null, parseHTML: (el: HTMLElement) => el.getAttribute("data-suggestion"), renderHTML: (a: Record<string, string>) => ({ "data-suggestion": a.id }) },
@@ -63,7 +58,6 @@ export const SuggestInsert = Mark.create({
   excludes: "suggestDelete",
   inclusive: false,
   addAttributes: () => suggestionAttributes,
-  // Above Strike and friends, which also read <del>.
   parseHTML: () => [{ tag: "ins[data-suggestion]", priority: 100 }],
   renderHTML: ({ HTMLAttributes }) => ["ins", HTMLAttributes, 0],
 });
@@ -161,11 +155,10 @@ export const Suggesting = Extension.create<object, SuggestStorage>({
               return true;
             }
             const back = event.key === "Backspace";
-            if (back ? $from.parentOffset === 0 : $from.parentOffset === $from.parent.content.size) return true; // no joining blocks
+            if (back ? $from.parentOffset === 0 : $from.parentOffset === $from.parent.content.size) return true;
             const a = back ? from - 1 : from;
             const char = back ? $from.nodeBefore : $from.nodeAfter;
             if (char && markOf(char.marks, "suggestDelete")) {
-              // Already struck through: just step over it.
               view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, back ? from - 1 : from + 1)));
               return true;
             }
@@ -183,7 +176,6 @@ export const Suggesting = Extension.create<object, SuggestStorage>({
               if (!store.enabled) return false;
               const { from, to, empty } = view.state.selection;
               if (empty) return false;
-              // Let the browser copy, then strike the text through instead of removing it.
               setTimeout(() => suggestChange(view, from, to, null, store.author, true));
               const text = view.state.doc.textBetween(from, to, "\n");
               void navigator.clipboard?.writeText(text).catch(() => {});
@@ -244,7 +236,6 @@ export function resolveSuggestions(editor: Editor, ids: Set<string> | null, acce
   editor.view.dispatch(tr);
 }
 
-// ---- images ----
 
 export const ResizableImage = Image.extend({
   addAttributes() {

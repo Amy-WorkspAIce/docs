@@ -31,16 +31,14 @@ __all__ = ["SERVICE", "AccessError", "Actor", "Access", "Visible", "current"]
 
 @dataclass
 class Visible:
-    spaces: dict[str, str]  # space id -> role (owner, editor, viewer, guest)
-    pages: dict[str, str]  # page id -> role, for pages shared on their own (and under them)
+    spaces: dict[str, str]
+    pages: dict[str, str]
 
 
 class Access:
     def __init__(self, db: Database, identity: Identity):
         self.db = db
         self.id = identity
-
-    # ---- who ----
 
     @property
     def accounts(self) -> bool:
@@ -56,8 +54,6 @@ class Access:
         if actor.service:
             return self.id.owner() or "you"
         return actor.username
-
-    # ---- roles ----
 
     def _owns(self, item: dict, actor: Actor) -> bool:
         return self.id.same(item.get("owner"), actor.username)
@@ -147,8 +143,6 @@ class Access:
             return True
         role = vis.spaces.get(doc.get("space_id") or "")
         return (role is not None and role != "guest") or doc["id"] in vis.pages
-
-    # ---- sharing ----
 
     def share(self, kind: str, item: dict, username: str, role: str | None,
               actor: Actor | None = None) -> list[dict]:  # fmt: skip

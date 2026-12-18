@@ -67,14 +67,14 @@ class Page:
     parent: str = ""
     position: float = 0
     body: str = ""
-    storage: bool = True  # storage format (Cloud API), else the export's HTML
+    storage: bool = True
     author: str = ""
     editor: str = ""
     created: float | None = None
     updated: float | None = None
-    path: str = ""  # its file in an export
-    attachments: list = field(default_factory=list)  # [{name, mime, size, ref}]
-    comments: list = field(default_factory=list)  # [{author, body, created}]
+    path: str = ""
+    attachments: list = field(default_factory=list)
+    comments: list = field(default_factory=list)
 
 
 @dataclass
@@ -118,9 +118,6 @@ def clean_site(site: str) -> str:
             "API. For Confluence Server or Data Center, use a space's HTML export."
         )
     return f"https://{host}"
-
-
-# ---- Confluence Cloud ----
 
 
 class ConfluenceCloud:
@@ -307,9 +304,6 @@ class ConfluenceCloud:
             return None
 
 
-# ---- a space's HTML export ----
-
-
 class Export:
     """A space's HTML export (zip): index.html with the page tree, a file per page, and
     attachments/<page id>/<file>."""
@@ -380,7 +374,7 @@ class Export:
 
         if tree is not None:
             walk(tree, "")
-        if not space.pages:  # no tree: every page at the top
+        if not space.pages:
             for i, n in enumerate(sorted(self.names)):
                 rel = n[len(self.root) + 1 :] if self.root else n
                 if rel.endswith(".html") and "/" not in rel and rel != "index.html":
@@ -441,7 +435,6 @@ class Export:
                         "resolved": False, "ref": "", "quote": "", "parent": "",
                         "inline": False,
                     })  # fmt: skip
-        # Pictures in the page that the attachments list leaves out (it lists only some).
         listed = {a["ref"] for a in page.attachments}
         if main is not None:
             for img in main.find_all("img"):
@@ -456,20 +449,17 @@ class Export:
         self.zip.close()
 
 
-# ---- writing it into Docs ----
-
-
 @dataclass
 class Job:
     id: str
     by: str
     source: str
-    state: str = "running"  # running | done | failed
+    state: str = "running"
     step: str = "Starting"
     done: int = 0
     total: int = 0
-    spaces: list = field(default_factory=list)  # [{confluence, key, name, imported, skipped}]
-    restricted: list = field(default_factory=list)  # [{space, title, id}]
+    spaces: list = field(default_factory=list)
+    restricted: list = field(default_factory=list)
     warnings: list = field(default_factory=list)
     kept_names: list = field(default_factory=list)
     error: str = ""
@@ -519,12 +509,10 @@ class Importer:
         self.staged: dict[str, tuple[float, str, Path]] = {}
         self.running: Job | None = None
         staging.mkdir(parents=True, exist_ok=True)
-        for old in staging.glob("*.zip"):  # from before a restart
+        for old in staging.glob("*.zip"):
             old.unlink(missing_ok=True)
         with self.db.connect() as conn:
             conn.executescript(SCHEMA)
-
-    # -- old links --
 
     def resolve(self, page_id: str) -> str | None:
         """The Docs page a Confluence page id went into (the newest import of it)."""
@@ -534,8 +522,6 @@ class Importer:
                 "a.document_id WHERE a.page_id = ? AND d.deleted_at IS NULL", (str(page_id),),
             ).fetchall()  # fmt: skip
         return rows[-1][0] if rows else None
-
-    # -- choosing what to import --
 
     def _previous(self, source: str, key: str) -> dict | None:
         with self.db.connect() as conn:
@@ -597,8 +583,6 @@ class Importer:
                         **self.suggest("zip", space.key)}],
         }  # fmt: skip
 
-    # -- running --
-
     def job(self, jid: str) -> Job | None:
         return self.jobs.get(jid)
 
@@ -650,8 +634,6 @@ class Importer:
                         raise ConfluenceError(f"The file has no space {item['confluence']}.")
                 job.total += len(space.pages)
                 spaces.append((item, space))
-            # Every page gets its Docs id up front, so links between pages (also across the
-            # spaces in this import) point at the right page whatever order they're made in.
             ids: dict[str, str] = {}
             for _item, space in spaces:
                 for page in space.pages:
@@ -668,7 +650,7 @@ class Importer:
             job.state, job.step = "done", "Imported"
         except ConfluenceError as exc:
             job.state, job.error = "failed", str(exc)
-        except Exception as exc:  # noqa: BLE001 - shown to the person importing
+        except Exception as exc:  # noqa: BLE001
             job.state, job.error = "failed", f"The import stopped: {exc}"
         finally:
             job.finished_at = time.time()
@@ -730,7 +712,6 @@ class Importer:
             parent = p.parent if p.parent in known and p.parent != p.id else ""
             p.parent = parent
             children.setdefault(parent, []).append(p)
-        # Parents before their pages, siblings in Confluence's order (depth first).
         order: list[Page] = []
         seen: set[str] = set()
         stack = sorted(children.get("", []), key=lambda x: -x.position)
@@ -741,7 +722,7 @@ class Importer:
             seen.add(page.id)
             order.append(page)
             stack += sorted(children.get(page.id, []), key=lambda x: -x.position)
-        for page in space.pages:  # caught in a loop of parents: at the top
+        for page in space.pages:
             if page.id not in seen:
                 page.parent = ""
                 order.append(page)
@@ -773,8 +754,8 @@ class Importer:
     async def _page(self, job: Job, reader, space: Space, target: dict, page: Page, ids: dict,
                     titles: dict, files_by_path: dict, position: int) -> None:  # fmt: skip
         doc_id = ids[page.id]
-        pictures: dict[str, str] = {}  # attachment name or export path -> /images/...
-        stored: dict[str, dict] = {}  # attachment name or export path -> attachment row
+        pictures: dict[str, str] = {}
+        stored: dict[str, dict] = {}
         saved: list[tuple[dict, dict]] = []
         for a in page.attachments:
             data = await self._fetch(reader, a)
@@ -797,8 +778,8 @@ class Importer:
             saved.append((a, att))
             for k in (a["name"], a["ref"]):
                 stored[k] = att
-        threads: dict[str, str] = {}  # Confluence comment id -> Docs thread
-        markers: dict[str, str] = {}  # inline marker ref -> Docs thread
+        threads: dict[str, str] = {}
+        markers: dict[str, str] = {}
         for c in page.comments:
             if not c["parent"]:
                 threads[c["id"]] = new_id()
@@ -832,11 +813,9 @@ class Importer:
             comment=lambda ref: markers.get(ref),
         )  # fmt: skip
         if page.storage and isinstance(reader, ConfluenceCloud):
-            # Names for mentions, fetched before converting (the converter can't wait).
             for account in set(re.findall(r'ri:account-id="([^"]+)"', page.body)):
                 await reader.user(account)
         html = storage_to_html(page.body, ctx) if page.storage else export_to_html(page.body, ctx)
-        # Files the page doesn't link to: listed at the end, as Confluence lists them.
         used = ctx.used_files
         leftovers = [row for a, row in saved if a["name"] not in used and a["ref"] not in used]
         if leftovers:

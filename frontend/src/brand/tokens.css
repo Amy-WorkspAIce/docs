@@ -1,4 +1,3 @@
-/* Amy-WorkspAIce design tokens: generated from tokens/tokens.json by scripts/build_css.py. Do not edit. */
 
 :root {
   color-scheme: dark;
@@ -123,6 +122,5 @@
   }
 }
 
-/* The clipped corner: cut the top-left and bottom-right corners of filled shapes. */
 .cut-sm { clip-path: polygon(var(--cut-sm) 0, 100% 0, 100% calc(100% - var(--cut-sm)), calc(100% - var(--cut-sm)) 100%, 0 100%, 0 var(--cut-sm)); }
 .cut-md { clip-path: polygon(var(--cut-md) 0, 100% 0, 100% calc(100% - var(--cut-md)), calc(100% - var(--cut-md)) 100%, 0 100%, 0 var(--cut-md)); }

@@ -44,7 +44,6 @@ def create_app(settings: Settings | None = None, http: httpx.AsyncClient | None 
             await sweeper
         await app.state.http.aclose()
 
-    # A restore staged by POST /api/backup/restore is swapped in before the data opens.
     apply_pending_restore(settings.data_dir)
     app = FastAPI(title="Docs", version=__version__, lifespan=lifespan)
     app.state.settings = settings
@@ -89,7 +88,7 @@ async def _empty_trash_daily(app: FastAPI) -> None:
             unused = app.state.images.prune(app.state.docs.db.image_names())
             if unused:
                 log.info("Deleted %d image(s) no document uses", unused)
-        except Exception:  # noqa: BLE001 - never stop the loop
+        except Exception:  # noqa: BLE001
             log.exception("Emptying the trash failed")
         await asyncio.sleep(86400)
 

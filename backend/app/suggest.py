@@ -90,9 +90,6 @@ def listing(html: str) -> list[dict]:
     return list(found.values())
 
 
-# ---- making suggestions from a whole edit ----
-
-
 def _wrap_text(block: Tag, name: str, attrs: dict, soup: BeautifulSoup) -> None:
     """Wrap every piece of text in a block in <ins>/<del>."""
     for s in list(block.find_all(string=True)):
@@ -169,9 +166,6 @@ def as_suggestion(old_html: str, new_html: str, by: str = "amy") -> tuple[str, s
     return ("".join(out), sid) if changed else (old_html, None)
 
 
-# ---- comment anchors ----
-
-
 class QuoteNotFound(ValueError):
     pass
 
@@ -192,7 +186,6 @@ def anchor(html: str, quote: str, thread: str) -> str:
         flat = re.sub(r"\s", " ", text)
         at = flat.find(want)
         if at < 0:
-            # Collapsed whitespace in the quote: try a whitespace-tolerant search.
             pattern = r"\s+".join(re.escape(w) for w in want.split(" "))
             m = re.search(pattern, text)
             if not m:

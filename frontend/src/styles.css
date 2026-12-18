@@ -1,5 +1,3 @@
-/* Docs styles over the brand tokens (src/brand/tokens.css, vendored from the brand repo).
-   Dark first; sharp corners; magenta for the one primary action; no gradients. */
 
 :root { font: var(--type-body); color: var(--ink); background: var(--night-000); }
 * { box-sizing: border-box; }
@@ -43,7 +41,6 @@ a.button {
 a.button.disabled { opacity: 0.45; pointer-events: none; }
 :focus-visible, input:focus, select:focus, textarea:focus { outline: none; box-shadow: var(--focus-ring); }
 
-/* ---- shell ---- */
 .shell { display: flex; height: 100%; }
 .sidebar {
   width: 240px; flex-shrink: 0; background: var(--night-100); border-right: 1px solid var(--line);
@@ -85,7 +82,6 @@ a.button.disabled { opacity: 0.45; pointer-events: none; }
   .page { padding-top: var(--space-2); }
 }
 
-/* ---- cards, apps ---- */
 .card { background: var(--night-100); border: 1px solid var(--line); padding: var(--space-4); }
 .notice-card { margin-bottom: var(--space-6); border-color: var(--warning); }
 .section-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-3); }
@@ -105,7 +101,6 @@ a.button.disabled { opacity: 0.45; pointer-events: none; }
 .progress > div { height: 100%; background: var(--cyan); transition: width 0.4s ease; }
 .problems summary { cursor: pointer; }
 
-/* ---- dialogs ---- */
 .dialog-backdrop { position: fixed; inset: 0; z-index: 30; background: rgb(0 0 0 / 0.6); display: grid; place-items: center; padding: 16px; }
 .dialog {
   background: var(--night-100); border: 1px solid var(--line-strong); box-shadow: var(--shadow-pop);
@@ -120,7 +115,6 @@ a.button.disabled { opacity: 0.45; pointer-events: none; }
 .field { display: flex; flex-direction: column; gap: var(--space-1); }
 .logs { background: var(--night-000); border: 1px solid var(--line); padding: var(--space-3); margin: 0; max-height: 60vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
 
-/* ---- settings ---- */
 .settings .setting { margin-bottom: var(--space-3); display: flex; flex-direction: column; gap: var(--space-2); }
 .setting h2 { margin: 0; }
 .setting-head { display: flex; align-items: center; gap: var(--space-2); }
@@ -138,7 +132,6 @@ a.button.disabled { opacity: 0.45; pointer-events: none; }
 .head-actions, .row-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
 .empty { display: flex; flex-direction: column; gap: var(--space-2); max-width: 560px; margin-top: var(--space-6); }
 
-/* ---- documents ---- */
 .search { display: flex; align-items: center; gap: var(--space-2); border: 1px solid var(--line-strong); background: var(--night-100); padding: 0 var(--space-3); margin-bottom: var(--space-4); max-width: 520px; }
 .search input { flex: 1; min-width: 0; border: none; background: none; padding-left: 0; }
 .search input:focus { box-shadow: none; }
@@ -154,7 +147,6 @@ a.doc-open:hover { background: var(--night-100); }
 .doc-actions .link { color: var(--ink-faint); }
 .doc-actions .link:hover { color: var(--danger); }
 
-/* ---- editor ---- */
 .editor-page { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .editor-head { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
 .doc-title-input { flex: 1; min-width: 160px; font: var(--type-h2); background: none; border-color: transparent; padding: var(--space-1) var(--space-2); }
@@ -180,14 +172,12 @@ button.active { background: var(--magenta-soft); }
 
 .editor-body { flex: 1; min-height: 0; display: flex; }
 .doc-scroll { flex: 1; min-width: 0; overflow-y: auto; padding: var(--space-6) 16px var(--space-12); display: flex; flex-direction: column; }
-/* The page fills the window; the editable text fills the page, so a click anywhere on it writes. */
 .doc-paper { flex: 1 0 auto; width: 100%; max-width: 800px; margin: 0 auto; background: var(--night-100); border: 1px solid var(--line); padding: var(--space-8) clamp(16px, 6vw, 72px); min-height: 70vh; display: flex; flex-direction: column; cursor: text; }
 .doc-paper > div { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .doc-paper .doc-body { flex: 1; }
 .doc-paper .doc-body:focus, .doc-paper .doc-body:focus-visible { outline: none; box-shadow: none; }
 .doc-counts { max-width: 800px; margin: var(--space-2) auto 0; text-align: right; }
 
-/* The document itself (editor and history previews). */
 .doc-body { outline: none; font-size: 16px; line-height: 1.65; overflow-wrap: anywhere; }
 .doc-body img { display: block; max-width: 100%; height: auto; margin: 1em auto; border-radius: 4px; }
 .doc-body img.ProseMirror-selectednode { outline: 2px solid var(--cyan); outline-offset: 2px; }
@@ -222,7 +212,6 @@ button.active { background: var(--magenta-soft); }
 .doc-body p.is-editor-empty:first-child::before { content: attr(data-placeholder); color: var(--ink-faint); float: left; height: 0; pointer-events: none; }
 .tableWrapper { overflow-x: auto; }
 
-/* ---- history ---- */
 .revisions { width: min(360px, 100%); flex-shrink: 0; border-left: 1px solid var(--line); background: var(--night-100); overflow-y: auto; padding: var(--space-4); }
 .revision-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .revision { width: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; background: none; border: 1px solid transparent; font-weight: 400; text-align: left; }
@@ -231,7 +220,6 @@ button.active { background: var(--magenta-soft); }
 .revision-preview { display: flex; flex-direction: column; gap: var(--space-2); }
 .revision-preview .doc-body { font-size: 14px; border-top: 1px solid var(--line); padding-top: var(--space-2); }
 
-/* ---- menus ---- */
 .menu { position: relative; }
 .menu summary { list-style: none; cursor: pointer; }
 .menu summary::-webkit-details-marker { display: none; }
@@ -248,7 +236,6 @@ summary.button { display: inline-flex; align-items: center; gap: var(--space-1);
   .revisions { position: fixed; inset: 0 0 0 auto; z-index: 15; width: min(360px, 90vw); box-shadow: var(--shadow-pop); }
 }
 
-/* Print / Save as PDF: just the document. */
 @media print {
   .sidebar, .menu-toggle, .editor-head, .toolbar, .banner-row, .revisions, .doc-counts, .banner { display: none !important; }
   html, body, #root, .shell, .main, .editor-page, .editor-body, .doc-scroll { display: block; height: auto; overflow: visible; background: #fff; }
@@ -257,7 +244,6 @@ summary.button { display: inline-flex; align-items: center; gap: var(--space-1);
   .doc-body a { color: #1a5fb4; }
 }
 
-/* ---- v0.3: comments, suggestions, live editing, writing help, images ---- */
 :root { --comment-bg: rgb(255 210 63 / 0.22); --comment-active: rgb(255 210 63 / 0.5); }
 .doc-body .comment-mark, .doc-body span[data-comment] { background: var(--comment-bg); border-bottom: 2px solid var(--solar); cursor: pointer; }
 .doc-body ins[data-suggestion] { text-decoration: none; background: rgb(61 255 162 / 0.16); border-bottom: 2px solid var(--success); }
@@ -266,7 +252,6 @@ summary.button { display: inline-flex; align-items: center; gap: var(--space-1);
 .doc-paper.suggesting { box-shadow: inset 0 0 0 2px var(--success); }
 .suggesting-row { border-left: 3px solid var(--success); }
 
-/* images: sizes and alignment */
 .doc-body img[data-align="left"] { margin-left: 0; }
 .doc-body img[data-align="right"] { margin-right: 0; }
 .doc-body [data-resize-container] { justify-content: center; margin: 1em 0; }
@@ -279,13 +264,11 @@ summary.button { display: inline-flex; align-items: center; gap: var(--space-1);
 .doc-body .ProseMirror-selectednode [data-resize-wrapper] { outline: 2px solid var(--cyan); outline-offset: 2px; }
 .image-tools .tool.wide { min-width: 40px; }
 
-/* live editing */
 .collaboration-carets__caret { position: relative; margin: 0 -1px; border-left: 1px solid; border-right: 1px solid; word-break: normal; pointer-events: none; }
 .collaboration-carets__label { position: absolute; top: -1.35em; left: -1px; font: 600 11px/1 var(--font-sans); padding: 2px 4px; color: #fff; border-radius: 3px 3px 3px 0; white-space: nowrap; user-select: none; pointer-events: none; }
 .people { display: inline-flex; align-items: center; gap: 2px; color: var(--ink-faint); margin-right: var(--space-2); }
 .person { width: 22px; height: 22px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; color: #fff; border: 2px solid var(--night-100); margin-left: -4px; }
 
-/* side panels */
 .side-panel { width: min(340px, 100%); flex-shrink: 0; border-left: 1px solid var(--line); background: var(--night-100); overflow-y: auto; padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-3); }
 .side-panel .section-head { margin: 0; }
 .thread { border: 1px solid var(--line); background: var(--night-000); padding: var(--space-3); display: flex; flex-direction: column; gap: var(--space-2); cursor: pointer; }
@@ -304,7 +287,6 @@ summary.button { display: inline-flex; align-items: center; gap: var(--space-1);
 .thread del { color: var(--ink-muted); text-decoration-color: var(--danger); }
 button.small { padding: var(--space-1) var(--space-2); font-size: 13px; }
 
-/* writing help */
 .ai-menu summary.tool { list-style: none; display: inline-flex; align-items: center; gap: 4px; cursor: pointer; color: var(--magenta); font-weight: 600; }
 .ai-menu summary::-webkit-details-marker { display: none; }
 .ai-menu .menu-items { left: 0; right: auto; min-width: 240px; }
@@ -327,20 +309,15 @@ button.small { padding: var(--space-1) var(--space-2); font-size: 13px; }
   .side-panel { position: fixed; inset: auto 0 0 0; width: 100%; max-height: 60vh; border-left: none; border-top: 1px solid var(--line-strong); z-index: 22; }
 }
 
-/* ---- phones ---- */
-/* Page titles and their buttons share a row on wide screens; on narrow ones the buttons move under the title. */
 .section-head { flex-wrap: wrap; }
 @media (max-width: 760px) {
-  /* iPhone Safari zooms the whole page into any text field smaller than 16px when it gets focus. */
   input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not(.cell-input), textarea:not(.s-field), select { font-size: 16px; }
 }
 
-/* ---- suite theme: the hoster's own logo or name ---- */
 .brand-custom { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .brand-logo.custom { display: block; max-height: 28px; max-width: 180px; object-fit: contain; }
 .brand-name { font: var(--type-h2); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* Spaces and the page tree (v0.5) */
 .space-nav { margin-top: var(--space-4); display: flex; flex-direction: column; gap: 2px; min-height: 0; overflow-y: auto; }
 .tree-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-1) var(--space-2); }
 .tree-head a { color: var(--ink); text-decoration: none; display: inline-flex; align-items: center; gap: var(--space-2); font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -380,7 +357,6 @@ button.small { padding: var(--space-1) var(--space-2); font-size: 13px; }
 .space-pages { list-style: none; margin: var(--space-2) 0 0; padding: 0; border-top: 1px solid var(--line); }
 .space-pages li { padding: var(--space-2) 0; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
 
-/* Sharing and service keys (v0.5) */
 .share-dialog { width: min(460px, calc(100vw - 32px)); }
 .share-head { display: flex; align-items: center; justify-content: space-between; }
 .share-list { list-style: none; margin: var(--space-3) 0; padding: 0; display: grid; gap: var(--space-2); }
@@ -406,7 +382,6 @@ button.small { padding: var(--space-1) var(--space-2); font-size: 13px; }
 .service-keys { list-style: none; margin: var(--space-3) 0 0; padding: 0; }
 .service-keys li { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); padding: var(--space-2) 0; border-top: 1px solid var(--line); }
 
-/* Import from Confluence (v0.6) */
 .import-import .segmented { margin-bottom: var(--space-3); }
 .import-form { display: flex; flex-direction: column; gap: var(--space-2); max-width: 460px; }
 .import-form label { display: flex; flex-direction: column; gap: 2px; font-size: 13px; }

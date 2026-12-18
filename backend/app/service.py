@@ -11,7 +11,7 @@ from app.db import Database
 
 KEY = re.compile(r"^[A-Z][A-Z0-9]{1,9}$")
 
-ALL = "*"  # the channel for "some document was created, changed or deleted"
+ALL = "*"
 
 
 class Events:
@@ -23,7 +23,7 @@ class Events:
     def publish(self, doc_id: str, event: dict) -> None:
         for channel in (doc_id, ALL):
             for q in list(self.queues.get(channel, ())):
-                if not q.full():  # a stalled listener misses events rather than stall us
+                if not q.full():
                     q.put_nowait({"document": doc_id, **event})
 
     def subscribe(self, channel: str) -> asyncio.Queue:
@@ -46,7 +46,6 @@ class Documents:
         self.db = db
         self.events = events
         self.access = access
-        # Called with (document id, event) on every change: co-editing rooms listen here.
         self.listeners: list = []
 
     def _changed(self, doc: dict, kind: str = "changed", client: str | None = None) -> None:
@@ -55,8 +54,6 @@ class Documents:
         self.events.publish(doc["id"], event)
         for listener in self.listeners:
             listener(doc["id"], event)
-
-    # ---- who ----
 
     def by(self) -> str:
         return self.access.by() if self.access else "you"
@@ -70,8 +67,6 @@ class Documents:
 
     def need(self, doc: dict, role: str = "viewer") -> str:
         return self.access.need_page(doc, role) if self.access else "owner"
-
-    # ---- spaces ----
 
     def ensure_default(self) -> None:
         """Before accounts, documents live in one space ("My documents"); documents from
@@ -130,7 +125,7 @@ class Documents:
 
         me = self.access.me() if self.access else "me"
         s = self.personal_space(me)
-        if s is None:  # before accounts: the one "My documents" space
+        if s is None:
             s = next((x for x in self.db.spaces() if x["personal"] and x["owner"] is None), None)
         if s is None and self.access is not None and me != "me" and not current().bot:
             s = self.ensure_personal(me)
@@ -227,8 +222,6 @@ class Documents:
                      for p in pages]  # fmt: skip
         return {"space": s, "pages": pages}
 
-    # ---- documents ----
-
     def get(self, doc_id: str, need: str = "viewer", deleted: bool = False) -> dict:
         doc = self.db.get(doc_id, deleted=deleted)
         if doc is None:
@@ -312,7 +305,7 @@ class Documents:
             space_id = p["space_id"]
         elif space:
             space_id = self.space(space, "editor")["id"]
-        else:  # to the top of its own space: that needs the space, not just the page
+        else:
             space_id = doc["space_id"]
             s = self.db.space(space_id)
             if self.access is not None and s is not None:

@@ -15,7 +15,7 @@ from app.db import Database
 from app.main import create_app
 from tests.conftest import AUTH
 
-SECRET = "hub-secret"  # noqa: S105 - a test secret
+SECRET = "hub-secret"  # noqa: S105
 
 
 @pytest.fixture
@@ -49,7 +49,7 @@ def test_before_accounts_everything_is_in_my_documents(client):
 
 def test_old_documents_move_into_a_space(tmp_path):
     db = Database(tmp_path / "docs.db")
-    with db.connect() as conn:  # a document from before spaces
+    with db.connect() as conn:
         conn.execute("UPDATE documents SET space_id = NULL")
     doc = db.create("Old", "<p>x</p>", "x")
     with db.connect() as conn:
@@ -73,7 +73,6 @@ def test_first_admin_claims_and_everyone_gets_their_own_space(hub):
     mine = page(hub, sam, "Sam's notes")
     assert mine["space"]["key"] == "SAM"
     assert [s["key"] for s in hub.get("/api/spaces", headers=sam).json()] == ["SAM"]
-    # The API key (Amy, scripts) sees everything.
     assert {s["key"] for s in hub.get("/api/spaces", headers=AUTH).json()} == {"ME", "SAM"}
 
 
@@ -85,7 +84,6 @@ def test_space_roles(hub):
     assert hub.get(f"/api/documents/{top['id']}", headers=sam).status_code == 404
     assert hub.get("/api/spaces/ENG", headers=sam).status_code == 404
 
-    # Viewer: reads and comments, can't change.
     r = hub.put("/api/shares/space/ENG", headers=alex, json={"username": "sam", "role": "viewer"})
     assert [s["username"] for s in r.json()["shares"]] == ["sam"]
     got = hub.get(f"/api/documents/{top['id']}", headers=sam).json()
@@ -98,7 +96,6 @@ def test_space_roles(hub):
     assert c.status_code == 201 and c.json()["author"] == "sam"
     assert hub.delete(f"/api/documents/{top['id']}", headers=sam).status_code == 403
 
-    # Editor: writes, adds pages under it, but doesn't share or delete for good.
     hub.put("/api/shares/space/ENG", headers=alex, json={"username": "sam", "role": "editor"})
     put = hub.put(f"/api/documents/{top['id']}", headers=sam, json={"html": "<p>edited</p>"})
     assert put.status_code == 200 and put.json()["updated_by"] == "sam"
@@ -114,7 +111,6 @@ def test_space_roles(hub):
     assert hub.delete(f"/api/documents/{child['id']}?forever=true", headers=alex
                       ).status_code == 204  # fmt: skip
 
-    # Everyone signed in; and the owner's own space can't be.
     hub.put("/api/shares/space/ENG", headers=alex, json={"username": "everyone", "role": "viewer"})
     kim = signin(hub, "kim")
     assert hub.get(f"/api/documents/{top['id']}", headers=kim).json()["role"] == "viewer"
@@ -154,22 +150,17 @@ def test_page_tree_moves_and_trash(client):
         pages = client.get(f"/api/spaces/{space}", headers=AUTH).json()["pages"]
         return {p["title"]: (p["parent_id"], p["position"]) for p in pages}
 
-    # Under itself or under a page under it: refused.
     r = client.post(f"/api/documents/{a['id']}/move", headers=AUTH, json={"parent": a11["id"]})
     assert r.status_code == 400 and "under itself" in r.json()["detail"]
-    # B goes first at the top.
     client.post(f"/api/documents/{b['id']}/move", headers=AUTH, json={"index": 0})
     t = tree()
     assert t["B"][1] < t["A"][1]
-    # A1 (with A11) goes under B.
     client.post(f"/api/documents/{a1['id']}/move", headers=AUTH, json={"parent": b["id"]})
     assert tree()["A1"][0] == b["id"] and tree()["A11"][0] == a1["id"]
-    # To another space: the pages under it go too.
     client.post("/api/spaces", headers=AUTH, json={"key": "WIKI", "name": "Wiki"})
     client.post(f"/api/documents/{b['id']}/move", headers=AUTH, json={"space": "WIKI"})
     wiki = {p["title"] for p in client.get("/api/spaces/WIKI", headers=AUTH).json()["pages"]}
     assert wiki == {"B", "A1", "A11"}
-    # Trash B: the pages under it go too, and come back with it.
     client.delete(f"/api/documents/{b['id']}", headers=AUTH)
     assert client.get(f"/api/documents/{a11['id']}", headers=AUTH).status_code == 404
     trash = {d["title"] for d in client.get("/api/documents?trash=true", headers=AUTH).json()}
@@ -191,15 +182,13 @@ def test_service_keys_and_hub_accounts(hub, mcp):
     bot = {"Authorization": f"Bearer {r.json()['key']}"}
     assert r.json()["spaces"] == [{"key": "ENG", "name": "Engineering", "role": "viewer"}]
     assert {d["title"] for d in hub.get("/api/documents", headers=bot).json()} == {"Design"}
-    # Over MCP too.
     text, err = mcp.call("list_documents")
-    assert "Private" in text  # the API key (Amy) sees everything
+    assert "Private" in text
     resp = mcp.rpc("tools/call", {"name": "list_documents", "arguments": {}}, headers=bot)
     assert "Private" not in resp.json()["result"]["content"][0]["text"]
     resp = mcp.rpc("tools/call", {"name": "create_document",
                                   "arguments": {"title": "x", "space": "ENG"}}, headers=bot)  # fmt: skip
     assert resp.json()["result"]["isError"]
-    # A hub service account, with spaces granted by the hub.
     key = "amy_" + "k" * 40
     r = hub.put("/api/service-keys/hub/a1", headers=AUTH, json={
         "name": "claude", "key_hash": hashlib.sha256(key.encode()).hexdigest(),
@@ -219,12 +208,11 @@ def test_viewers_watch_but_dont_edit_live(hub):
     hub.put("/api/shares/space/ENG", headers=alex, json={"username": "sam", "role": "viewer"})
     sam_key = sam["Authorization"][7:]
     with hub.websocket_connect(f"/api/collab/{d['id']}") as ws:
-        # A typed name can't pass for someone else: people show as their account (AMY-54).
         ws.send_text(json.dumps({"type": "auth", "key": sam_key, "name": "alex"}))
         welcome = json.loads(ws.receive_text())
         assert welcome["readonly"] and not welcome["leader"] and not welcome["seed"]
         assert welcome["name"] == "sam"
-        ws.send_bytes(b"\x00junk")  # dropped: viewers don't change the document
+        ws.send_bytes(b"\x00junk")
     assert not hub.app.state.collab.rooms
     kim = signin(hub, "kim")
     with hub.websocket_connect(f"/api/collab/{d['id']}") as ws:

@@ -16,12 +16,11 @@ export type Route =
   | { view: "doc"; id: string }
   | { view: "space"; key: string }
   | { view: "shared" }
-  | { view: "confluence"; page: string } // an old Confluence link
+  | { view: "confluence"; page: string }
   | { view: "settings" };
 
 /** Routes are real paths (/d/<id>), so a document's address can be bookmarked or shared. */
 function parse(path: string, search = ""): Route {
-  // Confluence's addresses, for links from before the move (AMY-122).
   const conf = /\/(?:wiki\/)?spaces\/[^/]+\/pages\/(?:edit-v2\/)?(\d+)/.exec(path);
   if (conf) return { view: "confluence", page: conf[1] };
   const viewpage = path.endsWith("/viewpage.action") && new URLSearchParams(search).get("pageId");
@@ -48,7 +47,7 @@ export function App({ signInError = "" }: { signInError?: string }) {
   const [error, setError] = useState(signInError);
   const [me, setMe] = useState<Me | null>(null);
   const [spaces, setSpaces] = useState<Space[]>([]);
-  const [docSpace, setDocSpace] = useState<string | null>(null); // the open page's space
+  const [docSpace, setDocSpace] = useState<string | null>(null);
   const [newSpace, setNewSpace] = useState(false);
   const [version, setVersion] = useState("");
   const [menuOpen, setMenuOpen] = useState(false);
@@ -78,7 +77,6 @@ export function App({ signInError = "" }: { signInError?: string }) {
     api.me().then(setMe).catch(() => {});
     loadSpaces();
   }, [api, key, loadSpaces]);
-  // A space added, renamed, shared or archived (here or by Amy): refresh the list.
   useEffect(() => (key ? follow(api, null, (e) => e.type === "space" && loadSpaces()) : undefined), [api, key, loadSpaces]);
 
   const onError = useCallback(

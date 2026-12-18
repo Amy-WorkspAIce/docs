@@ -15,7 +15,7 @@ const WHAT: Record<ShareKind, string> = {
 export function ShareButton({ api, kind, target, onError, small }: {
   api: Api;
   kind: ShareKind;
-  target: string; // a space key or a page id
+  target: string;
   onError: (e: unknown) => void;
   small?: boolean;
 }) {
@@ -211,7 +211,6 @@ export function MoveDialog({ api, page, onClose, onMoved, onError }: {
     setParent("");
   }, [api, space]);
 
-  // A page can't go under itself or a page under it.
   const below = new Set<string>([page.id]);
   let grew = true;
   while (grew) {

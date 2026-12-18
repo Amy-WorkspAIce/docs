@@ -39,7 +39,6 @@ EMOTICONS = {
     "yellow-star": "⭐", "red-star": "⭐", "green-star": "⭐", "blue-star": "⭐", "heart": "❤️",
     "broken-heart": "💔",
 }  # fmt: skip
-# Macros that only show things Docs shows by itself (or nothing at all): dropped silently.
 QUIET = {"toc", "children", "pagetree", "anchor", "recently-updated", "contributors",
          "excerpt-include", "include", "details-summary", "space-details", "attachments",
          "profile", "column", "section", "livesearch", "create-from-template",
@@ -51,12 +50,12 @@ class Context:
     """How references in a page turn into Docs references. Each returns None when there's
     nothing to point at (the macro or link then keeps its text)."""
 
-    image: Callable[[str], str | None] = lambda name: None  # attachment name or URL -> src
-    file: Callable[[str], str | None] = lambda name: None  # attachment name -> download URL
-    page: Callable[..., str | None] = lambda **ref: None  # title/space/id/href -> /d/<id>
-    user: Callable[[str], str] = lambda account: "someone"  # account id or key -> name
-    comment: Callable[[str], str | None] = lambda ref: None  # inline marker ref -> thread id
-    used_files: set = field(default_factory=set)  # attachment names the page refers to
+    image: Callable[[str], str | None] = lambda name: None
+    file: Callable[[str], str | None] = lambda name: None
+    page: Callable[..., str | None] = lambda **ref: None
+    user: Callable[[str], str] = lambda account: "someone"
+    comment: Callable[[str], str | None] = lambda ref: None
+    used_files: set = field(default_factory=set)
 
 
 def _soup(markup: str) -> BeautifulSoup:
@@ -118,9 +117,6 @@ def _blockify(soup: BeautifulSoup, tag: Tag) -> None:
     flush()
 
 
-# ---- storage format (Cloud API) ----
-
-
 def _param(macro: Tag, name: str) -> str:
     for p in macro.find_all("ac:parameter", recursive=False):
         if p.get("ac:name") == name:
@@ -148,20 +144,18 @@ def storage_to_html(markup: str, ctx: Context) -> str:
     soup = _soup(markup)
     for c in soup.find_all(string=lambda s: isinstance(s, Comment)):
         c.extract()
-    # Innermost first, so a panel's body is converted before the panel itself. Parts a
-    # macro, link or task reads (its parameters, body, resource) are left to it.
     for node in reversed(soup.find_all(re.compile(r"^ac:"))):
         if node.name in READ_BY_PARENT or not _attached(node):
             continue
         _storage_node(soup, node, ctx)
-    for node in soup.find_all(re.compile(r"^(ac|ri):")):  # what's left over
+    for node in soup.find_all(re.compile(r"^(ac|ri):")):
         if not _attached(node):
             continue
         if node.name in ("ac:parameter", "ac:plain-text-body", "ac:task-id", "ac:task-status"):
             node.decompose()
         else:
             node.unwrap()
-    for a in soup.find_all("a", href=True):  # plain links to Confluence pages
+    for a in soup.find_all("a", href=True):
         href = str(a["href"])
         if href.startswith("http") or "/wiki/" in href or "viewpage.action" in href:
             a["href"] = ctx.page(href=href) or href
@@ -218,7 +212,7 @@ def _storage_node(soup: BeautifulSoup, node: Tag, ctx: Context) -> None:
             node.replace_with(span)
         else:
             node.unwrap()
-    elif name == "ac:adf-extension":  # newer editor blocks (decision lists...): their fallback
+    elif name == "ac:adf-extension":
         fallback = node.find("ac:adf-fallback")
         if fallback is not None:
             for x in list(node.children):
@@ -278,7 +272,7 @@ def _macro(soup: BeautifulSoup, macro: Tag, ctx: Context):
     if kind == "jira":
         key = _param(macro, "key")
         return _note(soup, f"Jira issue {key}" if key else "A Jira issue list was here")
-    if body is not None:  # an unknown macro with content: keep the content
+    if body is not None:
         return _unwrapped_body(body)
     return _note(soup, f'Confluence "{kind or "macro"}" macro was here')
 
@@ -341,9 +335,6 @@ def _link(soup: BeautifulSoup, node: Tag, ctx: Context):
     return a
 
 
-# ---- the HTML export (Server / Data Center) ----
-
-
 def export_to_html(markup: str, ctx: Context) -> str:
     """The content of one page of a space's HTML export (the inside of #main-content)."""
     soup = _soup(markup)
@@ -351,7 +342,6 @@ def export_to_html(markup: str, ctx: Context) -> str:
         c.extract()
     for tag in soup.find_all(["script", "style"]):
         tag.decompose()
-    # Panels
     for div in soup.find_all("div", class_=re.compile(r"confluence-information-macro\b")):
         classes = " ".join(div.get("class", []))
         kind = next((k for k in ("information", "note", "warning", "tip") if k in classes), "info")
@@ -364,7 +354,6 @@ def export_to_html(markup: str, ctx: Context) -> str:
         head = div.find(class_="panelHeader")
         body = div.find(class_="panelContent")
         div.replace_with(_quote(soup, head.get_text().strip() if head else "", body))
-    # Code blocks: keep the <pre>, with its language
     for div in soup.find_all("div", class_="code"):
         pre_src = div.find("pre")
         if pre_src is None:
@@ -376,7 +365,6 @@ def export_to_html(markup: str, ctx: Context) -> str:
             code["class"] = f"language-{m[1].lower()}"
         pre.append(code)
         div.replace_with(pre)
-    # Expand sections
     for div in soup.find_all("div", class_="expand-container"):
         title = div.find(class_="expand-control-text")
         content = div.find(class_="expand-content")
@@ -387,10 +375,8 @@ def export_to_html(markup: str, ctx: Context) -> str:
             for child in list(content.contents):
                 div.insert_before(child.extract())
         div.decompose()
-    # Status lozenges
     for span in soup.find_all("span", class_=re.compile(r"status-macro|aui-lozenge")):
         span.replace_with(_new(soup, "mark", span.get_text().strip().upper()))
-    # Task lists
     for ul in soup.find_all("ul", class_="inline-task-list"):
         ul.attrs = {"data-type": "taskList"}
         for li in ul.find_all("li", recursive=False):
@@ -399,7 +385,6 @@ def export_to_html(markup: str, ctx: Context) -> str:
             p = _new(soup, "p")
             _move_children(li, p)
             li.append(p)
-    # Pictures: attachments/<page>/<id>.<ext> in the export
     for img in soup.find_all("img"):
         ref = img.get("data-image-src") or img.get("src") or ""
         classes = img.get("class", [])
@@ -416,7 +401,6 @@ def export_to_html(markup: str, ctx: Context) -> str:
         img.attrs = {"src": src, "alt": img.get("alt") or ""}
         if width and str(width).isdigit():
             img["width"] = width
-    # Links: other pages of the export, attachments, mentions
     for a in soup.find_all("a"):
         href = a.get("href") or ""
         if "confluence-userlink" in a.get("class", []) or "user-mention" in a.get("class", []):
@@ -437,7 +421,6 @@ def export_to_html(markup: str, ctx: Context) -> str:
             a.attrs = {"href": target}
         else:
             a.unwrap()
-    # Confluence's layout wrappers
     for div in soup.find_all(
         "div", class_=re.compile(r"contentLayout|columnLayout|cell|innerCell|table-wrap")
     ):

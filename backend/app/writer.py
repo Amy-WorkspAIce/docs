@@ -83,14 +83,13 @@ async def stream(ai: AIClient, model: str, msgs: list[dict]) -> AsyncIterator[st
         if not started:
             stripped = buffer.lstrip()
             if len(stripped) < 8 and ("<think>".startswith(stripped) or "```".startswith(stripped)):
-                continue  # might be the start of a <think> or a fence: wait
+                continue
             if stripped.startswith("```"):
                 nl = stripped.find("\n")
                 if nl < 0:
                     continue
                 stripped = stripped[nl + 1 :]
             buffer, started = stripped, True
-        # Hold back a possible "<think" or closing fence at the end.
         keep = 0
         for marker in ("<think>", "```"):
             for n in range(len(marker), 0, -1):

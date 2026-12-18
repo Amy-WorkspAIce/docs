@@ -13,7 +13,7 @@ type Props = {
   onImages: (files: File[]) => void;
   onComment: () => void;
   onAi: (action: WriteAction, extra?: { instruction?: string; language?: string }) => void;
-  aiReady: boolean | null; // null: still checking
+  aiReady: boolean | null;
   suggesting: boolean;
   onSuggesting: (on: boolean) => void;
 };
@@ -263,7 +263,6 @@ function AiMenu({ ready, selected, onAi }: { ready: boolean | null; selected: bo
   );
 }
 
-// ---- export ----
 
 export function ExportMenu({ api, id, onError, beforeExport }: { api: Api; id: string; onError: (e: unknown) => void; beforeExport: () => Promise<void> }) {
   const ref = useRef<HTMLDetailsElement>(null);

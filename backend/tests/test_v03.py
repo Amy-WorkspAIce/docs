@@ -29,14 +29,10 @@ def html_of(client, doc_id: str) -> str:
     return client.get(f"/api/documents/{doc_id}", headers=AUTH).json()["html"]
 
 
-# ---- comments ----
-
-
 def test_comments_from_the_editor(client):
     doc_id = new_doc(client)
     url = f"/api/documents/{doc_id}/comments"
     c = client.post(url, headers=AUTH, json={"body": "Too late?", "quote": "March"}).json()
-    # The editor marks the text itself and saves it.
     html = html_of(client, doc_id).replace("March", f'<span data-comment="{c["id"]}">March</span>')
     client.put(f"/api/documents/{doc_id}", headers=AUTH, json={"html": html})
     reply = client.post(url, headers=AUTH, json={"body": "No", "thread": c["id"]}).json()
@@ -82,7 +78,6 @@ def test_amy_comments(client, mcp):
     assert err and "isn't in the document" in text
     text, err = mcp.call("reply_comment", document="Plan", thread="zzz", text="x")
     assert err and "No comment thread" in text
-    # Reading the document shows the text, not the anchor markup.
     read, _ = mcp.call("read_document", document="Plan")
     assert "We ship in March." in read and "data-comment" not in read
 
@@ -106,11 +101,8 @@ def test_sanitizer_keeps_marks():
                     '<img src="/images/' + "a" * 32 + '.png" width="200" height="100" data-align="left"></p>')  # fmt: skip
     assert '<span data-comment="a1">c</span>' in html
     assert '<ins data-by="amy" data-suggestion="s1">i</ins>' in html
-    assert "<del>d</del>" in html  # a bad id is dropped, the deletion stays
+    assert "<del>d</del>" in html
     assert 'data-align="left"' in html and 'height="100"' in html
-
-
-# ---- suggestions ----
 
 
 def test_amy_suggests_instead_of_editing(client, mcp):
@@ -123,7 +115,6 @@ def test_amy_suggests_instead_of_editing(client, mcp):
     assert f'<del data-by="amy" data-suggestion="{sid}">March.</del>' in html
     assert f'<ins data-by="amy" data-suggestion="{sid}">April.</ins>' in html
 
-    # Amy (and exports, and search) read it as if accepted.
     read, _ = mcp.call("read_document", document="Plan")
     assert "We ship in April." in read and "1 suggestion(s) are waiting" in read
     md = client.get(f"/api/documents/{doc_id}/export?format=md", headers=AUTH).text
@@ -134,7 +125,6 @@ def test_amy_suggests_instead_of_editing(client, mcp):
     text, _ = mcp.call("list_suggestions", document="Plan")
     assert f'{sid} by Amy: removes "March." and adds "April."' in text
 
-    # Rejecting puts it back as it was.
     url = f"/api/documents/{doc_id}/suggestions"
     assert client.get(url, headers=AUTH).json()[0]["id"] == sid
     back = client.post(f"{url}/reject", headers=AUTH, json={"ids": [sid]}).json()
@@ -169,7 +159,6 @@ def test_rejecting_a_new_paragraph_leaves_no_blank():
     assert html == f'<p>One</p><p><ins data-by="amy" data-suggestion="{sid}">Two</ins></p>'
     assert suggest.rejected(html) == old
     assert suggest.accepted(html) == "<p>One</p><p>Two</p>"
-    # Editing a block that has suggestions accepts them in that block only.
     two = '<p>A <ins data-suggestion="x">B</ins></p><p>C <del data-suggestion="y">D</del></p>'
     from app import convert
 
@@ -184,8 +173,6 @@ def test_docx_export_shows_suggestions_accepted(client, mcp):
     xml = zipfile.ZipFile(BytesIO(data)).read("word/document.xml").decode()
     assert "April" in xml and "March" not in xml
 
-
-# ---- writing help ----
 
 AI_URL = "http://ai-platform:8484"
 
@@ -299,9 +286,6 @@ def test_writing_help_without_an_ai_platform(client):
     assert "No AI Platform is connected" in events[0]["error"]
 
 
-# ---- co-editing ----
-
-
 def hello(ws, key="test-key", name="Ann"):
     ws.send_text(json.dumps({"type": "auth", "key": key, "name": name}))
     return json.loads(ws.receive_text())
@@ -337,17 +321,14 @@ def test_collab_room(client, mcp):
         with client.websocket_connect(f"/api/collab/{doc_id}") as b:
             wb = hello(b, name="Bo")
             assert not wb["leader"] and not wb["seed"] and not wb["seeded"]
-            # A seeds; B gets the update.
             a.send_bytes(b"\x00" + update("hello"))
             got = b.receive_bytes()
             assert got[0] == 0
             check = Doc()
             check.apply_update(got[1:])
             assert str(check.get("t", type=Text)) == "hello"
-            # Cursors are relayed too.
             b.send_bytes(b"\x01" + b"cursor")
             assert a.receive_bytes() == b"\x01cursor"
-            # A newcomer gets the whole state, and the others' cursors.
             with client.websocket_connect(f"/api/collab/{doc_id}") as c:
                 wc = hello(c)
                 assert wc["seeded"] and not wc["seed"]
@@ -358,13 +339,11 @@ def test_collab_room(client, mcp):
                 assert c.receive_bytes() == b"\x01cursor"
             assert collab.clients(doc_id) == {wa["client"], wb["client"]}
 
-            # The leader's own save doesn't come back; Amy's edit asks the leader to reload.
             client.put(f"/api/documents/{doc_id}", headers=AUTH,
                        json={"html": "<p>hello</p>", "client": wa["client"]})  # fmt: skip
             mcp.call("edit_document", document=doc_id, find="hello", replace="hi")
             msg = json.loads(a.receive_text())
             assert msg == {"type": "reload", "version": 3, "by": "amy"}
-        # B left; A is still leader. Now A leaves while C... (room empties)
     assert collab.rooms == {}
 
 
@@ -374,6 +353,5 @@ def test_collab_hands_over_leading_and_seeding(client):
         with client.websocket_connect(f"/api/collab/{doc_id}") as a:
             assert hello(a)["seed"]
             assert not hello(b)["seed"]
-        # A (leader and seeder) left before seeding: B takes over both.
         msgs = [json.loads(b.receive_text()), json.loads(b.receive_text())]
         assert {m["type"] for m in msgs} == {"leader", "seed"}

@@ -32,19 +32,16 @@ def test_upload_and_serve(client):
     assert up.status_code == 201
     src = up.json()["src"]
     assert re.fullmatch(r"/images/[0-9a-f]{32}\.png", src)
-    # Served without the key (an <img> can't send it), as an image and nothing else.
     got = client.get(src)
     assert got.status_code == 200 and got.headers["content-type"] == "image/png"
     assert got.headers["x-content-type-options"] == "nosniff"
     assert client.get("/images/" + "0" * 32 + ".png").status_code == 404
     assert client.get("/images/docs.db").status_code == 404
 
-    # Not images: refused, whatever the name says. SVG too (it can carry scripts).
     assert upload(client, b"not an image").status_code == 400
     assert upload(client, b"<svg onload='x'/>", "x.svg").status_code == 400
     assert upload(client, png(), headers=None).status_code == 401
 
-    # Big images are scaled down.
     big = upload(client, png(5000, 100)).json()["src"]
     assert Image.open(io.BytesIO(client.get(big).content)).size[0] == 2400
 
@@ -84,13 +81,11 @@ def test_amy_adds_a_chart(client, mcp):
     assert not err, text
     html = client.get(f"/api/documents/{doc['id']}", headers=AUTH).json()["html"]
     src = re.search(r'src="(/images/[^"]+)"', html)[1]
-    # In the Numbers section, before End, with its caption.
     assert html.index("Text.") < html.index(src) < html.index("Revenue by quarter")
     assert html.index("Revenue by quarter") < html.index("End")
     image = client.get(src)
     assert image.headers["content-type"] == "image/png"
     assert Image.open(io.BytesIO(image.content)).size[0] > 800
-    # Amy reads it back as Markdown.
     read, _ = mcp.call("read_document", document="Report")
     assert f"![Revenue]({src})" in read
 
@@ -100,7 +95,6 @@ def test_amy_adds_a_chart(client, mcp):
             "add_chart", document="Report", type=kind, labels=["a", "b"], series=series
         )
         assert not err, kind
-    # A pie folds its smallest slices into "Other".
     labels = [str(i) for i in range(12)]
     pie = [{"values": list(range(1, 13))}]
     _, err = mcp.call("add_chart", document="Report", type="pie", labels=labels, series=pie)

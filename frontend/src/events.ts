@@ -7,8 +7,6 @@ import type { Api, ChangeEvent } from "./api";
 type Shared = { listeners: Set<(e: ChangeEvent) => void>; stop: () => void };
 const streams = new WeakMap<Api, Map<string, Shared>>();
 const open_ = new Set<() => void>();
-// Leaving or reloading the page: close the streams now. Otherwise the browser can keep their
-// connections until the server's next ping, and the new page waits for a free one.
 addEventListener("pagehide", () => open_.forEach((stop) => stop()));
 
 /**

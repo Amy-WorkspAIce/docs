@@ -1,6 +1,3 @@
-// Real-time co-editing: a Yjs document kept in step with everyone else editing the same
-// document, over the server's /api/collab/<id> WebSocket (see backend app/collab.py for the
-// protocol: an auth message first, then binary frames: 0 = document update, 1 = cursors).
 
 import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate, removeAwarenessStates } from "y-protocols/awareness";
 import * as Y from "yjs";
@@ -22,7 +19,7 @@ export class CollabProvider {
   onLeader?: () => void;
   onSeed?: () => void;
   onReload?: (version: number, by: string) => void;
-  onState?: () => void; // the first document update arrived
+  onState?: () => void;
   onClose?: () => void;
 
   private ws: WebSocket | null = null;
@@ -70,7 +67,6 @@ export class CollabProvider {
             clearTimeout(timer);
             this.client = m.client;
             this.leader = m.leader;
-            // Signed in: you show as your account, whatever this browser's name setting says.
             if (m.name && m.name !== this.user.name) this.user = { ...this.user, name: m.name };
             this.awareness.setLocalStateField("user", this.user);
             resolve(m as Welcome);

@@ -30,9 +30,6 @@ def _wait(client, job_id: str) -> dict:
     raise AssertionError("the import didn't finish")
 
 
-# ---- content ----
-
-
 def test_storage_format_to_html():
     ctx = Context(
         image=lambda n: "/images/" + "a" * 32 + ".png",
@@ -83,8 +80,6 @@ def test_confluence_links():
     assert page_id_in("/pages/viewpage.action?pageId=456") == "456"
     assert page_id_in("/wiki/spaces/ENG/overview") is None
 
-
-# ---- Confluence Cloud ----
 
 HOME = (
     '<p>Start with <ac:link><ri:page ri:content-title="Setup"/></ac:link>. '
@@ -221,25 +216,18 @@ def test_cloud_import(client):
     assert [(c["author"], c["body"]) for c in footer["comments"]] == [
         ("Sam Lee", "Nice"), ("Alex", "Thanks")]  # fmt: skip
 
-    # The file downloads (never shown as a page); pictures came through the media store,
-    # which got no Confluence credentials.
     r = client.get(pdf)
     assert r.content == b"%PDF" and r.headers["content-disposition"].startswith("attachment")
     assert r.headers["content-security-policy"] == "sandbox"
     media = [q for q in seen if q.url.host == "api.media.atlassian.com"]
     assert media and "authorization" not in media[0].headers
 
-    # Old links: the Confluence page id opens the page.
     r = client.get("/api/confluence/pages/101", headers=AUTH)
     assert r.json() == {"id": setup["id"]}
 
-    # Again: nothing doubled.
     job = _wait(client, client.portal.call(start))
     assert job["spaces"][0]["imported"] == 0 and job["spaces"][0]["skipped"] == 4
     assert len(client.get("/api/spaces/ENG", headers=AUTH).json()["pages"]) == 4
-
-
-# ---- a space's HTML export ----
 
 
 def _export() -> bytes:

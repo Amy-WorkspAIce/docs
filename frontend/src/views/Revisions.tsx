@@ -5,7 +5,7 @@ import { Icon } from "../icons";
 type Props = {
   api: Api;
   id: string;
-  version: number; // refreshes the list when the document changes
+  version: number;
   onRestored: (doc: Doc) => void;
   onClose: () => void;
   onError: (e: unknown) => void;
@@ -61,7 +61,6 @@ export function Revisions({ api, id, version, onRestored, onClose, onError }: Pr
             {open.note && ` · ${open.note}`}
           </p>
           <h3>{open.title}</h3>
-          {/* Stored HTML is sanitized on the server before it's saved. */}
           <div className="doc-body preview" dangerouslySetInnerHTML={{ __html: open.html }} />
         </div>
       ) : list === null ? (

@@ -26,7 +26,6 @@ def test_create_save_and_conflict(client):
                        json={"html": "<p>Ship it <strong>now</strong></p>", "base_version": 1}).json()  # fmt: skip
     assert saved["version"] == 2
 
-    # The editor started from version 1, but the document is at 2 now.
     stale = client.put(
         f"/api/documents/{doc['id']}", headers=AUTH, json={"html": "<p>old</p>", "base_version": 1}
     )
@@ -62,9 +61,8 @@ def test_revisions_coalesce_while_typing_and_restore(client, monkeypatch):
     client.put(url, headers=AUTH, json={"html": "<p>ab</p>"})
     client.put(url, headers=AUTH, json={"html": "<p>abc</p>"})
     revs = client.get(f"{url}/revisions", headers=AUTH).json()
-    assert len(revs) == 1  # one revision that kept up with the typing
+    assert len(revs) == 1
 
-    # After a pause, the next save starts a new revision.
     monkeypatch.setattr(dbmod, "COALESCE_SECONDS", -1)
     client.put(url, headers=AUTH, json={"html": "<p>abcd</p>"})
     revs = client.get(f"{url}/revisions", headers=AUTH).json()
@@ -90,7 +88,6 @@ def test_trash_restore_and_purge(client):
     assert client.delete(f"{url}?forever=true", headers=AUTH).status_code == 204
     assert client.get("/api/documents?trash=true", headers=AUTH).json() == []
 
-    # Old trash is emptied by itself.
     doc = client.post("/api/documents", headers=AUTH, json={"title": "Older"}).json()
     client.delete(f"/api/documents/{doc['id']}", headers=AUTH)
     db = client.app.state.docs.db
@@ -122,7 +119,6 @@ def test_export_and_import(client):
     assert "Ship docs and sheets (https://example.com)." in text and "☑ done" in text
     assert parsed.tables[0].cell(1, 1).text == "2"
 
-    # Word back in, and Markdown and plain text.
     back = client.post(
         "/api/import", headers=AUTH, files={"file": ("Plan.docx", word.content)}
     ).json()

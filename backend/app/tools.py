@@ -138,7 +138,7 @@ def tools(docs: Documents, images: Images, http: Callable[[], httpx.AsyncClient]
     async def read_document(args: dict) -> str:
         doc = get(args)
         section = str(args.get("section") or "").strip()
-        html = suggest.accepted(doc["html"])  # how it reads once its suggestions are accepted
+        html = suggest.accepted(doc["html"])
         try:
             body = convert.section_markdown(html, section) if section else convert.to_markdown(html)
         except convert.EditError as exc:
@@ -290,8 +290,6 @@ def tools(docs: Documents, images: Images, http: Callable[[], httpx.AsyncClient]
         alt = str(args.get("alt") or "").strip() or "Image"
         return place(doc, src, alt, str(args.get("caption") or ""), args, "an image")
 
-    # ---- comments ----
-
     def thread_of(doc: dict, ref: str) -> dict:
         roots = [c for c in docs.db.comments(doc["id"]) if c["id"] == c["thread"]]
         found = next((c for c in roots if c["id"] == ref), None)
@@ -332,7 +330,7 @@ def tools(docs: Documents, images: Images, http: Callable[[], httpx.AsyncClient]
             html = suggest.anchor(doc["html"], quote, thread)
         except suggest.QuoteNotFound as exc:
             raise ToolFailed(str(exc)) from exc
-        docs.need(doc, "editor")  # the comment's highlight is an edit
+        docs.need(doc, "editor")
         docs.db.add_comment(doc["id"], who(), body, None, quote, cid=thread)
         change(doc, html, f'Commented on "{quote[:60]}".')
         docs.events.publish(doc["id"], {"type": "comments", "by": who()})
@@ -356,8 +354,6 @@ def tools(docs: Documents, images: Images, http: Callable[[], httpx.AsyncClient]
         docs.db.resolve_thread(doc["id"], root["id"], resolved)
         docs.events.publish(doc["id"], {"type": "comments", "by": who()})
         return f"{'Resolved' if resolved else 'Reopened'} thread {root['id']}."
-
-    # ---- suggestions ----
 
     async def list_suggestions(args: dict) -> str:
         doc = get(args)
@@ -404,8 +400,6 @@ def tools(docs: Documents, images: Images, http: Callable[[], httpx.AsyncClient]
         ids = docs.trash(doc["id"])
         under = f" with the {len(ids) - 1} page(s) under it" if len(ids) > 1 else ""
         return f'Moved "{doc["title"]}"{under} to the trash (it can be restored for 30 days).'
-
-    # ---- spaces and the page tree ----
 
     def page_ref(args: dict) -> str | None:
         ref = str(args.get("parent") or "").strip()

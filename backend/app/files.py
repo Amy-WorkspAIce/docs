@@ -14,7 +14,6 @@ from docx.shared import Inches, Pt, RGBColor
 
 from app import convert, suggest
 
-# What documents may contain: the editor's formatting, nothing that runs or loads.
 ALLOWED = {
     "p", "br", "hr", "h1", "h2", "h3", "h4", "h5", "h6", "strong", "b", "em", "i", "u", "s",
     "strike", "del", "code", "pre", "blockquote", "ul", "ol", "li", "a", "table", "thead",
@@ -45,7 +44,6 @@ DROP = {"script", "style", "iframe", "object", "embed", "form", "input", "button
         "noscript", "template", "head", "title", "meta", "link"}  # fmt: skip
 
 
-# Links within Docs: another page, an attached file, a stored picture.
 LOCAL_LINK = re.compile(
     r"^(/d/[\w-]{1,40}(#[\w-]*)?|/files/[0-9a-f]{32}/[^/?#\s\"'<>]{1,255}"
     r"|/images/[0-9a-f]{32}\.(png|jpg|gif|webp))$"
@@ -78,7 +76,6 @@ def sanitize(html: str) -> str:
                 del tag["href"]
             tag["rel"] = "noopener noreferrer nofollow"
         if tag.name == "img":
-            # Only images stored here: nothing that loads from elsewhere.
             if not SRC.fullmatch(str(tag.get("src") or "").strip()):
                 tag.decompose()
                 continue
@@ -114,8 +111,6 @@ def store_data_images(html: str, images: Images) -> str:
     return str(soup)
 
 
-# ---- import ----
-
 IMPORTABLE = (".md", ".markdown", ".txt", ".html", ".htm", ".docx")
 
 
@@ -128,7 +123,7 @@ def import_file(name: str, data: bytes, images: Images | None = None) -> tuple[s
 
         try:
             result = mammoth.convert_to_html(io.BytesIO(data))
-        except Exception as exc:  # noqa: BLE001 - any parse failure means "not a Word file"
+        except Exception as exc:  # noqa: BLE001
             raise ValueError("That doesn't look like a Word document.") from exc
         html = store_data_images(result.value, images) if images else result.value
         return title, sanitize(html)
@@ -149,9 +144,6 @@ def import_file(name: str, data: bytes, images: Images | None = None) -> tuple[s
     if lower.endswith((".md", ".markdown")):
         return title, convert.to_html(text)
     raise ValueError(f"Import {', '.join(IMPORTABLE)} files.")
-
-
-# ---- export ----
 
 
 def _inline_images(html: str, images: Images | None) -> str:
@@ -201,7 +193,7 @@ def export_docx(title: str, html: str, images: Images | None = None) -> bytes:
     lists (nested), task lists, quotes, code blocks, tables, images and alignment."""
     global _images
     _images = images
-    html = suggest.accepted(html)  # exports show pending suggestions as accepted
+    html = suggest.accepted(html)
     doc = DocxDocument()
     doc.core_properties.title = title
     doc.add_heading(title, level=0)
@@ -350,12 +342,12 @@ def _inline(paragraph, node, fmt: dict) -> None:
         paragraph.add_run(f" ({node['href']})")
 
 
-_images: Images | None = None  # set for the duration of one export_docx call
+_images: Images | None = None
 
 
 def _picture(paragraph, node: Tag) -> None:
     found = _images.read_src(str(node.get("src") or "")) if _images else None
-    if found is None or found[1] == "image/webp":  # Word can't show WebP
+    if found is None or found[1] == "image/webp":
         if node.get("alt"):
             paragraph.add_run(f"[{node['alt']}]").italic = True
         return
@@ -367,5 +359,5 @@ def _picture(paragraph, node: Tag) -> None:
             with Image.open(io.BytesIO(found[0])) as img:
                 px = img.size[0] // 2 if img.info.get("dpi", (72,))[0] >= 144 else img.size[0]
         paragraph.add_run().add_picture(io.BytesIO(found[0]), width=Inches(min(6.0, px / 96)))
-    except Exception:  # noqa: BLE001 - a picture Word's library can't place: keep its text
+    except Exception:  # noqa: BLE001
         paragraph.add_run(f"[{node.get('alt') or 'image'}]").italic = True

@@ -85,9 +85,6 @@ async def system(request: Request) -> dict:
     return {"version": __version__, "ai": bool(s.ai_url and s.ai_key), "trash_days": s.trash_days}
 
 
-# ---- accounts and sharing ----
-
-
 class HubSignIn(BaseModel):
     token: str = Field(max_length=4000)
 
@@ -130,7 +127,7 @@ async def users(request: Request) -> list[dict]:
 
 
 class ShareBody(BaseModel):
-    username: str = Field(min_length=1, max_length=40)  # or "everyone"
+    username: str = Field(min_length=1, max_length=40)
     role: Literal["viewer", "editor"] = "viewer"
 
 
@@ -171,13 +168,9 @@ async def shared(request: Request) -> dict:
     return _access(request).shared_with_me(_actor(request))
 
 
-# ---- service keys: bots with chosen spaces ----
-
-
 class KeyScope(BaseModel):
-    spaces: list[str] = Field(min_length=1, max_length=200)  # space keys
+    spaces: list[str] = Field(min_length=1, max_length=200)
     role: Literal["viewer", "editor"] = "editor"
-    # What it may do (GET /api/scopes); left out: reads for a viewer, everything for an editor
     scopes: list[str] | None = Field(default=None, max_length=100)
 
 
@@ -244,7 +237,7 @@ async def service_keys(request: Request) -> list[dict]:
 async def create_service_key(request: Request, body: NewKey) -> dict:
     """Make a bot: returns its key once."""
     _admin(request)
-    for k in body.spaces:  # check before making anything
+    for k in body.spaces:
         sp = _docs(request).db.space(k)
         if sp is None or _access(request).space_role(sp) != "owner":
             raise HTTPException(403, f"Only the owner of {k} can give a bot access to it.")
@@ -284,7 +277,6 @@ async def revoke_service_key(request: Request, key_id: str) -> Response:
 class HubAccount(BaseModel):
     name: str = Field(min_length=2, max_length=32)
     key_hash: str = Field(min_length=64, max_length=64)
-    # {"spaces": ["ENG"], "role": "viewer" | "editor"}; Tasks-style "projects" is read too.
     grants: dict = Field(default_factory=dict)
 
 
@@ -337,9 +329,6 @@ async def remove_hub_account(request: Request, hub_id: str) -> Response:
     return Response(status_code=204)
 
 
-# ---- spaces ----
-
-
 class NewSpace(BaseModel):
     key: str = Field(min_length=2, max_length=10)
     name: str = Field(default="", max_length=120)
@@ -386,30 +375,25 @@ async def transfer_space(request: Request, ref: str, body: Transfer) -> dict:
     return _run(_access(request).transfer, space, body.username)
 
 
-# ---- documents ----
-
-
 class NewDocument(BaseModel):
     title: str = Field(default="Untitled", max_length=300)
     html: str | None = Field(default=None, max_length=MAX_HTML)
     markdown: str | None = Field(default=None, max_length=MAX_HTML)
-    space: str | None = Field(default=None, max_length=40)  # a space key or id
-    parent: str | None = Field(default=None, max_length=40)  # a page to put it under
+    space: str | None = Field(default=None, max_length=40)
+    parent: str | None = Field(default=None, max_length=40)
 
 
 class DocumentPatch(BaseModel):
     title: str | None = Field(default=None, max_length=300)
     html: str | None = Field(default=None, max_length=MAX_HTML)
-    # The version the editor started from; a newer one on the server is a conflict (409).
     base_version: int | None = None
-    # The co-editing connection that saves (so its own save isn't sent back to it).
     client: str | None = Field(default=None, max_length=40)
 
 
 class Move(BaseModel):
-    space: str | None = Field(default=None, max_length=40)  # to the top of this space...
-    parent: str | None = Field(default=None, max_length=40)  # ...or under this page
-    index: int | None = Field(default=None, ge=0)  # among its new siblings; the end if unset
+    space: str | None = Field(default=None, max_length=40)
+    parent: str | None = Field(default=None, max_length=40)
+    index: int | None = Field(default=None, ge=0)
 
 
 @router.get("/documents")
@@ -488,9 +472,6 @@ async def restore_document(request: Request, doc_id: str) -> dict:
     return _full(_get(request, doc_id))
 
 
-# ---- revisions ----
-
-
 @router.get("/documents/{doc_id}/revisions")
 async def list_revisions(request: Request, doc_id: str) -> list[dict]:
     _get(request, doc_id)
@@ -520,8 +501,6 @@ async def restore_revision(request: Request, doc_id: str, rev_id: str) -> dict:
     )  # fmt: skip
     return _full(doc)
 
-
-# ---- import / export ----
 
 EXPORTS = {
     "md": ("text/markdown; charset=utf-8", "md"),
@@ -567,9 +546,6 @@ async def import_document(
                       f"Imported {file.filename}", space=space, parent=parent))  # fmt: skip
 
 
-# ---- images ----
-
-
 @router.post("/images", status_code=201)
 async def upload_image(request: Request, file: UploadFile = File(...)) -> dict:  # noqa: B008
     data = await file.read(MAX_UPLOAD + 1)
@@ -612,9 +588,6 @@ async def attached_file(request: Request, aid: str, name: str) -> FileResponse:
     )  # fmt: skip
 
 
-# ---- import from Confluence (AMY-122) ----
-
-
 class ConfluenceSite(BaseModel):
     site: str = Field(max_length=200)
     email: str = Field(max_length=200)
@@ -622,14 +595,14 @@ class ConfluenceSite(BaseModel):
 
 
 class ConfluencePick(BaseModel):
-    confluence: str = Field(max_length=255)  # the Confluence space key
-    key: str = Field(default="", max_length=10)  # the Docs space key
+    confluence: str = Field(max_length=255)
+    key: str = Field(default="", max_length=10)
     name: str = Field(default="", max_length=120)
 
 
 class ConfluenceImport(BaseModel):
     cloud: ConfluenceSite | None = None
-    file: str | None = Field(default=None, max_length=40)  # from POST .../zip
+    file: str | None = Field(default=None, max_length=40)
     spaces: list[ConfluencePick] = Field(max_length=200)
 
 
@@ -708,13 +681,10 @@ async def confluence_page(request: Request, page_id: str) -> dict:
     return {"id": doc_id}
 
 
-# ---- comments ----
-
-
 class NewComment(BaseModel):
     body: str = Field(min_length=1, max_length=20_000)
-    thread: str | None = Field(default=None, max_length=40)  # reply to this thread
-    quote: str = Field(default="", max_length=2000)  # the text a new thread is attached to
+    thread: str | None = Field(default=None, max_length=40)
+    quote: str = Field(default="", max_length=2000)
 
 
 class ThreadPatch(BaseModel):
@@ -758,7 +728,7 @@ async def list_comments(request: Request, doc_id: str) -> list[dict]:
 @router.post("/documents/{doc_id}/comments", status_code=201)
 async def add_comment(request: Request, doc_id: str, body: NewComment) -> dict:
     docs = _docs(request)
-    _get(request, doc_id)  # viewers comment too
+    _get(request, doc_id)
     if body.thread and not any(c["id"] == body.thread for c in docs.db.comments(doc_id)):
         raise HTTPException(404, "No such comment thread")
     c = docs.db.add_comment(doc_id, _by(request), body.body.strip(), body.thread, body.quote)
@@ -788,11 +758,8 @@ async def delete_comment(request: Request, doc_id: str, comment_id: str) -> Resp
     return Response(status_code=204)
 
 
-# ---- suggestions ----
-
-
 class SuggestionIds(BaseModel):
-    ids: list[str] | None = None  # None: all of them
+    ids: list[str] | None = None
 
 
 @router.get("/documents/{doc_id}/suggestions")
@@ -818,9 +785,6 @@ async def resolve_suggestions(
     return _full(saved)
 
 
-# ---- conversions (for the editor's AI help) ----
-
-
 class Markdown(BaseModel):
     markdown: str = Field(max_length=MAX_HTML)
 
@@ -837,9 +801,6 @@ async def markdown_to_html(body: Markdown) -> dict:
 @router.post("/convert/markdown")
 async def html_to_markdown(body: Html) -> dict:
     return {"markdown": convert.to_markdown(suggest.accepted(files.sanitize(body.html)))}
-
-
-# ---- AI writing help ----
 
 
 def _ai(request: Request) -> AIClient:
@@ -888,8 +849,8 @@ async def ai_models(request: Request) -> dict:
 
 class Write(BaseModel):
     action: str = Field(max_length=20)
-    text: str | None = Field(default=None, max_length=MAX_HTML)  # Markdown
-    html: str | None = Field(default=None, max_length=MAX_HTML)  # or the editor's HTML
+    text: str | None = Field(default=None, max_length=MAX_HTML)
+    html: str | None = Field(default=None, max_length=MAX_HTML)
     instruction: str = Field(default="", max_length=2000)
     language: str = Field(default="", max_length=60)
     title: str = Field(default="", max_length=300)
@@ -923,16 +884,10 @@ async def ai_write(request: Request, body: Write) -> StreamingResponse:
     return StreamingResponse(stream(), media_type="text/event-stream", headers=headers)
 
 
-# ---- co-editing ----
-
-
 @public.websocket("/api/collab/{doc_id}")
 async def collab(ws: WebSocket, doc_id: str) -> None:
     """Real-time co-editing (see app/collab.py). The key comes in the first message."""
     await ws.app.state.collab.serve(ws, doc_id)
-
-
-# ---- live changes ----
 
 
 @router.get("/events")
@@ -978,9 +933,6 @@ async def events(request: Request, document: str | None = None) -> StreamingResp
     )
 
 
-# ---- MCP ----
-
-
 @mcp.post("/mcp")
 async def mcp_post(request: Request) -> Response:
     return await request.app.state.mcp.handle(request)
@@ -988,5 +940,4 @@ async def mcp_post(request: Request) -> Response:
 
 @public.get("/mcp")
 async def mcp_get() -> Response:
-    # No server-initiated stream: every answer comes back on its POST.
     return Response(status_code=405, headers={"Allow": "POST"})

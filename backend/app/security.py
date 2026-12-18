@@ -64,6 +64,6 @@ async def require_api_key(
         )
     request.state.actor = actor
     request.state.scopes = actor.scopes
-    SCOPES.check(request)  # a service account only gets what its scopes allow (AMY-116)
+    SCOPES.check(request)
     use(actor)
     return actor

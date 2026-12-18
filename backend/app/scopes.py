@@ -67,6 +67,6 @@ SCOPES = ScopeMap(
         ("create_space", "spaces:admin"),
         ("list_*", "pages:read"),
         ("read_*", "pages:read"),
-        ("*", "pages:write"),  # create, edit, add, rewrite, move, delete
+        ("*", "pages:write"),
     ],
 )

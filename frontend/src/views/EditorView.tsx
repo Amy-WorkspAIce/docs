@@ -25,7 +25,7 @@ type Props = {
   id: string;
   onError: (e: unknown) => void;
   go: (r: Route, replace?: boolean) => void;
-  onSpace?: (key: string | null) => void; // the space the page is in, for the sidebar
+  onSpace?: (key: string | null) => void;
 };
 type Session = { mode: "collab"; provider: CollabProvider; welcome: Welcome } | { mode: "classic" };
 type Status = "saved" | "unsaved" | "saving" | "offline";
@@ -120,7 +120,6 @@ function DocEditor({ api, id, onError, go, onSpace, session, onReconnect }: Prop
   const [job, setJob] = useState<AiJob | null>(null);
   const [people, setPeople] = useState<{ name: string; color: string }[]>([]);
   const [moving, setMoving] = useState(false);
-  // Viewers read (and comment); only editors and the owner change the page.
   const canEdit = !doc?.role || doc.role !== "viewer";
 
   const version = useRef(0);
@@ -184,7 +183,6 @@ function DocEditor({ api, id, onError, go, onSpace, session, onReconnect }: Prop
         return true;
       },
       handleClick: (view, pos, event) => {
-        // Links: Ctrl/Cmd+click opens them while editing; a plain click does for viewers.
         const a = (event.target as HTMLElement | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
         if (a && (event.ctrlKey || event.metaKey || !view.editable)) {
           event.preventDefault();
@@ -261,7 +259,6 @@ function DocEditor({ api, id, onError, go, onSpace, session, onReconnect }: Prop
           if (sendTitle) titleDirty.current = true;
           if (e instanceof ConflictError) {
             if (provider) {
-              // Live editing: the server's version wins; it reaches everyone through the room.
               show(e.current);
             } else {
               setConflict(e.current);
@@ -281,7 +278,6 @@ function DocEditor({ api, id, onError, go, onSpace, session, onReconnect }: Prop
     [api, editor, id, onError, show, provider],
   );
 
-  // Load the document (and, when editing live, join the shared text).
   useEffect(() => {
     if (!editor) return;
     let live = true;
@@ -327,7 +323,6 @@ function DocEditor({ api, id, onError, go, onSpace, session, onReconnect }: Prop
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [api, editor, id, onError, show]);
 
-  // Live editing: reloads asked for by the server, taking over saving, losing the connection.
   useEffect(() => {
     if (!provider || !editor) return;
     provider.onReload = (_version, by) => {
@@ -373,7 +368,6 @@ function DocEditor({ api, id, onError, go, onSpace, session, onReconnect }: Prop
       .catch(() => setAiReady(false));
   }, [api]);
 
-  // Changes from elsewhere (Amy, another tab without live editing).
   useEffect(() => {
     if (!editor) return;
     return follow(api, id, (e) => {
@@ -387,7 +381,6 @@ function DocEditor({ api, id, onError, go, onSpace, session, onReconnect }: Prop
       }
       if (e.type !== "changed" || (e.version ?? 0) <= version.current) return;
       if (provider) {
-        // The text arrives through the room; keep the title and history in step.
         api
           .document(id)
           .then((next) => {
@@ -418,7 +411,6 @@ function DocEditor({ api, id, onError, go, onSpace, session, onReconnect }: Prop
     });
   }, [api, editor, id, show, provider, loadComments]);
 
-  // Don't lose the last keystrokes when leaving.
   useEffect(() => {
     const warn = (e: BeforeUnloadEvent) => {
       if (dirty.current || titleDirty.current) {
@@ -487,7 +479,6 @@ function DocEditor({ api, id, onError, go, onSpace, session, onReconnect }: Prop
     setPanel("comments");
   }
 
-  // ---- writing help ----
 
   async function runAi(action: WriteAction, extra: { instruction?: string; language?: string } = {}, again?: AiJob) {
     if (!editor) return;
@@ -542,7 +533,6 @@ function DocEditor({ api, id, onError, go, onSpace, session, onReconnect }: Prop
   const suggestionCount = useEditorState({ editor, selector: ({ editor: e }) => (e ? listSuggestions(e.state).length : 0) }) ?? 0;
   const openThreads = threads.filter((t) => !t.resolved_at).length;
 
-  // Highlights: resolved threads fade out; the thread you're looking at stands out.
   const threadCss = [
     ...threads.filter((t) => t.resolved_at).map((t) => `.doc-body span[data-comment="${t.id}"]{background:none;border-bottom:none}`),
     activeThread ? `.doc-body span[data-comment="${activeThread}"]{background:var(--comment-active)}` : "",

@@ -70,7 +70,6 @@ CREATE TABLE IF NOT EXISTS settings (
 );
 """
 
-# Columns added after v0.4: (table, column, definition), added to older databases on start.
 MIGRATIONS = [
     ("documents", "space_id", "TEXT"),
     ("documents", "parent_id", "TEXT"),
@@ -79,9 +78,7 @@ MIGRATIONS = [
 ]
 TREE_COLUMNS = "space_id, parent_id, position, created_by"
 
-# The editor's saves update the latest revision while the same author keeps going.
 COALESCE_SECONDS = 10 * 60
-# Revisions kept per document (the oldest go first).
 MAX_REVISIONS = 200
 
 
@@ -121,8 +118,6 @@ class Database:
                 yield conn
         finally:
             conn.close()
-
-    # ---- documents ----
 
     def list_documents(self, trash: bool = False, limit: int = 500) -> list[dict]:
         where = "deleted_at IS NOT NULL" if trash else "deleted_at IS NULL"
@@ -302,8 +297,6 @@ class Database:
             db.executemany("DELETE FROM documents WHERE id = ?", [(i,) for i in ids])
         return True
 
-    # ---- the page tree ----
-
     @staticmethod
     def _below(db, doc_id: str, deleted: bool, when: float | None = None) -> list[str]:
         """The pages under one (any depth): live ones, or ones trashed at ``when``."""
@@ -374,8 +367,6 @@ class Database:
             ).fetchall()
         return [dict(r) for r in rows]
 
-    # ---- spaces ----
-
     def spaces(self, archived: bool = False) -> list[dict]:
         where = "archived_at IS NOT NULL" if archived else "archived_at IS NULL"
         with self.connect() as db:
@@ -431,8 +422,6 @@ class Database:
                     found |= names_in(html)
         return found
 
-    # ---- revisions ----
-
     def revisions(self, doc_id: str) -> list[dict]:
         with self.connect() as db:
             rows = db.execute(
@@ -448,8 +437,6 @@ class Database:
                 "SELECT * FROM revisions WHERE document_id = ? AND id = ?", (doc_id, rev_id)
             ).fetchone()
         return dict(row) if row else None
-
-    # ---- comments ----
 
     def comments(self, doc_id: str) -> list[dict]:
         with self.connect() as db:
@@ -490,8 +477,6 @@ class Database:
                 (doc_id, cid, cid),
             )
         return cur.rowcount > 0
-
-    # ---- settings ----
 
     def setting(self, key: str, default: str = "") -> str:
         with self.connect() as db:

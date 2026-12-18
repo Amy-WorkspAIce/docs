@@ -22,6 +22,7 @@ jobs:
       - run: pip install -e ".[dev]"
       - run: ruff check .
       - run: ruff format --check .
+      - run: python ../scripts/no_comments.py
       - run: pytest -q
 
   frontend:
@@ -37,4 +38,5 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
+      - run: node ../scripts/no-comments.mjs
       - run: npm run build

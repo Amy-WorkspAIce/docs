@@ -4,7 +4,7 @@ import time
 
 from amy_common.identity import sign_token
 
-from tests.test_accounts import SECRET, hub, page, signin  # noqa: F401 - hub is a fixture
+from tests.test_accounts import SECRET, hub, page, signin  # noqa: F401
 
 
 def access(name: str, role: str = "member") -> dict:
@@ -22,21 +22,18 @@ def test_files_api_as_the_person(hub):  # noqa: F811
     page(hub, alex, "API", space="ENG", parent=top["id"])
     page(hub, sam, "Sam's notes")
 
-    # Alex sees the Engineering pages, with where they are.
     got = hub.get("/api/files?recent=1", headers=access("alex", "admin")).json()
     names = {i["name"]: i for i in got["items"]}
     assert got["app"] == "Docs" and {"Design", "API"} <= set(names)
     assert names["API"]["path"] == "Engineering / Design" and names["API"]["open"].startswith("/d/")
     assert "Sam's notes" not in names
     assert any(f["name"] == "Engineering" for f in got["folders"])
-    # Sam sees his own page, not Engineering (not shared with him).
     mine = hub.get("/api/files", headers=access("sam")).json()["items"]
     assert [i["name"] for i in mine] == ["Sam's notes"]
     assert (
         hub.patch(f"/api/files/{top['id']}", headers=access("sam"), json={"name": "x"}).status_code
         == 404
     )
-    # Search, folder, rename, move, delete.
     assert [
         i["name"]
         for i in hub.get("/api/files?q=desig", headers=access("alex", "admin")).json()["items"]
@@ -51,7 +48,6 @@ def test_files_api_as_the_person(hub):  # noqa: F811
     assert r.status_code == 200 and r.json()["name"] == "Design v2"
     assert hub.delete(f"/api/files/{top['id']}", headers=access("alex", "admin")).status_code == 204
     assert hub.get(f"/api/documents/{top['id']}", headers=alex).status_code == 404
-    # A forged or expired token is nobody.
     now = int(time.time())
     old = sign_token(SECRET, {"kind": "access", "aud": "docs", "name": "alex", "role": "admin",
                               "iat": now - 900, "exp": now - 600})  # fmt: skip

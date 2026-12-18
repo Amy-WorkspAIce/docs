@@ -79,8 +79,6 @@ class Collab:
         room = self.rooms.get(doc_id)
         return set(room.peers) if room else set()
 
-    # ---- connection ----
-
     async def serve(self, ws: WebSocket, doc_id: str) -> None:
         await ws.accept()
         try:
@@ -100,7 +98,6 @@ class Collab:
             await _close(ws, 4404, "No such document")
             return
 
-        # Signed-in people (and bots) show as their account; a typed name only for the app's key.
         name = str(hello.get("name") or "Someone")[:40] if actor.service else actor.username
         peer = Peer(uuid.uuid4().hex[:12], ws, name, editor=role in ("owner", "editor"))
         room = self.rooms.setdefault(doc_id, Room(doc_id))
@@ -132,11 +129,11 @@ class Collab:
                 kind, payload = data[0], data[1:]
                 if kind == DOC_UPDATE:
                     if not peer.editor:
-                        continue  # viewers watch; they don't change the document
+                        continue
                     async with room.lock:
                         try:
                             room.ydoc.apply_update(payload)
-                        except Exception:  # noqa: BLE001 - a bad update shouldn't kill the room
+                        except Exception:  # noqa: BLE001
                             log.warning("Dropped an update that didn't apply (%s)", doc_id)
                             continue
                         room.seeded = True
@@ -165,14 +162,13 @@ class Collab:
         role = self.docs.access.page_role(doc, actor)
         scopes = getattr(actor, "scopes", None)
         if role in ("editor", "owner") and scopes is not None and "pages:write" not in scopes:
-            return "viewer"  # a service account without pages:write only watches
+            return "viewer"
         return role
 
     async def _leave(self, room: Room, peer: Peer) -> None:
         async with room.lock:
             room.peers.pop(peer.id, None)
             if not room.peers:
-                # Everyone left: the stored HTML (saved by the leader) is the document again.
                 self.rooms.pop(room.doc_id, None)
                 return
             nxt = next((p for p in room.peers.values() if p.editor), None)
@@ -190,8 +186,6 @@ class Collab:
             if p.id != but:
                 with contextlib.suppress(Exception):
                     await p.ws.send_bytes(data)
-
-    # ---- changes made outside the room ----
 
     def _changed(self, doc_id: str, event: dict) -> None:
         room = self.rooms.get(doc_id)

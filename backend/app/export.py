@@ -28,7 +28,6 @@ def exporter(service, images, images_dir: Path):
             for p in sorted(images_dir.iterdir()):
                 if p.is_file():
                     yield f"images/{p.name}", p.read_bytes()
-        # Sign-in sessions, used tokens and bots' keys are not data to take elsewhere.
         yield from sqlite_export(service.db.path, skip_tables=SKIP_TABLES)
 
     return files

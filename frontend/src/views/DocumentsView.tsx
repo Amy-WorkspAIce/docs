@@ -25,7 +25,6 @@ export function DocumentsView({ api, onError, go, trash = false }: Props) {
     return () => clearTimeout(t);
   }, [load, query]);
 
-  // Amy (or another tab) created, changed or deleted something: refresh the list.
   useEffect(() => follow(api, null, () => load()), [api, load]);
 
   async function create() {

@@ -1,4 +1,3 @@
-// Client for the Docs API.
 
 const PREFIX = "amy.docs.";
 
@@ -101,7 +100,6 @@ export class Api {
     return this.request<T>(path, { method, body: body === undefined ? undefined : JSON.stringify(body) });
   }
 
-  // Who you are, spaces and sharing
   me = () => this.request<Me>("/api/me");
   users = () => this.request<{ username: string; role: string }[]>("/api/users");
   signOut = () => this.send<{ signed_out: boolean }>("POST", "/api/auth/sign-out");
@@ -146,7 +144,6 @@ export class Api {
     form.append("file", file);
     return this.request<{ src: string }>("/api/images", { method: "POST", body: form });
   };
-  // Comments
   comments = (id: string) => this.request<Thread[]>(`/api/documents/${id}/comments`);
   addComment = (id: string, body: string, opts: { thread?: string; quote?: string } = {}) =>
     this.request<Comment>(`/api/documents/${id}/comments`, { method: "POST", body: JSON.stringify({ body, ...opts }) });
@@ -154,7 +151,6 @@ export class Api {
     this.request<void>(`/api/documents/${id}/comments/${thread}`, { method: "PATCH", body: JSON.stringify({ resolved }) });
   deleteComment = (id: string, comment: string) => this.request<void>(`/api/documents/${id}/comments/${comment}`, { method: "DELETE" });
 
-  // Writing help
   settings = () => this.request<DocsSettings>("/api/settings");
   saveSettings = (patch: Partial<DocsSettings>) => this.request<DocsSettings>("/api/settings", { method: "PUT", body: JSON.stringify(patch) });
   aiModels = () => this.request<{ configured: boolean; models: string[]; error: string | null }>("/api/ai/models");
@@ -188,7 +184,6 @@ export class Api {
     return this.request<Doc>(`/api/import${space ? `?space=${encodeURIComponent(space)}` : ""}`, { method: "POST", body: form });
   };
 
-  // Import from Confluence
   confluenceSpaces = (site: ConfluenceSite) => this.send<ConfluencePreview>("POST", "/api/import/confluence/spaces", site);
   confluenceZip = (file: File) => {
     const form = new FormData();
@@ -289,7 +284,7 @@ export type Comment = {
 export type Thread = {
   id: string;
   quote: string;
-  anchored: string | null; // the text it's on now; null if that text was removed
+  anchored: string | null;
   resolved_at: number | null;
   author?: string;
   created_at?: number;

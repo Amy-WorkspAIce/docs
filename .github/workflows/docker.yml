@@ -1,11 +1,5 @@
 name: Docker image
 
-# Release tags (AMY-15):
-# - every push to main publishes :edge (and :sha-<commit>), for testing what's next;
-# - a version bump is a release: when backend/pyproject.toml has a version with no git tag yet,
-#   the same build also publishes :latest, :X.Y.Z and :X.Y, then tags the commit vX.Y.Z and makes
-#   a GitHub release. :latest (what the hub installs and checks for updates) only moves then.
-# Pushing a vX.Y.Z tag by hand releases that commit the same way.
 
 on:
   push:

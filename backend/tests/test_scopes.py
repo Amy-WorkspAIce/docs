@@ -8,7 +8,7 @@ from amy_common.scopes import NEVER
 
 from app.scopes import SCOPES
 from tests.conftest import AUTH
-from tests.test_accounts import hub, page, signin  # noqa: F401 - fixture
+from tests.test_accounts import hub, page, signin  # noqa: F401
 
 
 def test_every_route_and_tool_has_a_scope(client):
@@ -38,11 +38,9 @@ def test_a_bot_gets_only_its_scopes(hub):  # noqa: F811
                                       headers=bot).json()["detail"]  # fmt: skip
     me = hub.get("/api/service-accounts/me", headers=bot).json()
     assert me["scopes"] == ["pages:read"] and me["spaces"] == ["ENG"]
-    # Live editing: without pages:write it only watches, even as an editor of the space.
     with hub.websocket_connect(f"/api/collab/{d['id']}") as ws:
         ws.send_text(json.dumps({"type": "auth", "key": key, "name": "reader"}))
         assert json.loads(ws.receive_text())["readonly"]
-    # Keys made in Docs: scopes given, or their role's.
     r = hub.post("/api/service-keys", headers=alex,
                  json={"name": "viewer-bot", "spaces": ["ENG"], "role": "viewer"})  # fmt: skip
     assert r.json()["scopes"] == sorted(SCOPES.reads())
