@@ -11,7 +11,7 @@ from amy_common.files import files_router
 from amy_common.identity import Identity
 from amy_common.images import Images
 from amy_common.mcp import McpServer
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -105,6 +105,8 @@ def _mount_frontend(app: FastAPI, settings: Settings) -> None:
 
     @app.get("/{path:path}", include_in_schema=False)
     async def spa(path: str) -> FileResponse:
+        if path.split("/", 1)[0] in ("api", "mcp"):
+            raise HTTPException(404, "Not found")
         candidate = (static / path).resolve()
         if path and candidate.is_file() and candidate.is_relative_to(static.resolve()):
             return FileResponse(candidate, headers=NO_CACHE)

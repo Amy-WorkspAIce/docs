@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { getPref, setPref, type Api, type Me, type SystemInfo } from "../api";
-import { SuiteThemeNote, useSuiteTheme } from "../suite/theme";
+import { SuiteThemeNote, useSuiteTheme } from "@amy-workspaice/suite/theme";
 import { myName } from "./EditorView";
 import { ConfluenceImport } from "./ConfluenceImport";
 import { ServiceKeys } from "./ServiceKeys";

@@ -4,6 +4,7 @@ import { ago, whoDid, type Api, type SpaceTree } from "../api";
 import { follow } from "../events";
 import { Icon } from "../icons";
 import { ShareButton } from "./ShareViews";
+import { confirmDialog } from "@amy-workspaice/suite/dialog";
 
 type Props = { api: Api; spaceKey: string; go: (r: Route) => void; onError: (e: unknown) => void };
 
@@ -149,7 +150,7 @@ export function SpaceView({ api, spaceKey, go, onError }: Props) {
             <button
               type="button"
               className="link small danger"
-              onClick={() => confirm(`Archive ${space.name}? It leaves the sidebar; its pages stay.`) && void save({ archived: true }).then(() => go({ view: "documents" }))}
+              onClick={async () => (await confirmDialog({ title: `Archive ${space.name}?`, text: "It leaves the sidebar; its pages stay.", ok: "Archive" })) && void save({ archived: true }).then(() => go({ view: "documents" }))}
             >
               Archive space
             </button>

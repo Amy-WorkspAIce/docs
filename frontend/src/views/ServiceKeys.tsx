@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { Api, Space, ServiceKey } from "../api";
 import { Icon } from "../icons";
+import { confirmDialog } from "@amy-workspaice/suite/dialog";
 
 /** Keys for scripts and agents: each acts as a named bot on the spaces you pick, so it sees
  * only those and everything it changes is credited to it. Admins only (hidden otherwise). */
@@ -56,14 +57,14 @@ export function ServiceKeys({ api }: { api: Api }) {
   }
 
   async function rotate(k: ServiceKey) {
-    if (!window.confirm(`Replace ${k.name}'s key? The current key stops working at once.`)) return;
+    if (!(await confirmDialog({ title: `Replace ${k.name}'s key?`, text: "The current key stops working at once.", ok: "Replace key" }))) return;
     const r = await api.rotateServiceKey(k.id);
     setShown({ name: k.name, key: r.key });
     load();
   }
 
   async function revoke(k: ServiceKey) {
-    if (!window.confirm(`Revoke ${k.name}'s key? It loses access to every space; what it did stays in the history.`)) return;
+    if (!(await confirmDialog({ title: `Revoke ${k.name}'s key?`, text: "It loses access to every space; what it did stays in the history.", ok: "Revoke", danger: true }))) return;
     await api.revokeServiceKey(k.id);
     load();
   }

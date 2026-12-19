@@ -1,7 +1,7 @@
 {
   "name": "amy-docs-ui",
   "private": true,
-  "version": "0.9.1",
+  "version": "0.10.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -10,6 +10,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@amy-workspaice/suite": "https://github.com/Amy-WorkspAIce/common/archive/refs/tags/v0.12.1.tar.gz",
     "@tiptap/extension-collaboration": "^3.35.0",
     "@tiptap/extension-collaboration-caret": "^3.35.0",
     "@tiptap/extension-highlight": "^3.35.0",

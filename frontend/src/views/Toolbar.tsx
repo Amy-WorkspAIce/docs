@@ -2,6 +2,7 @@ import { useEditorState, type Editor } from "@tiptap/react";
 import { useEffect, useRef, useState } from "react";
 import type { Api, WriteAction } from "../api";
 import { Icon, type IconName } from "../icons";
+import { promptDialog } from "@amy-workspaice/suite/dialog";
 
 export const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 export const imagesIn = (files: FileList | null | undefined) => Array.from(files ?? []).filter((f) => IMAGE_TYPES.includes(f.type));
@@ -62,9 +63,9 @@ export function Toolbar({ editor, onImages, onComment, onAi, aiReady, suggesting
     else chain().toggleHeading({ level: Number(value[1]) as 1 | 2 | 3 }).run();
   }
 
-  function link() {
+  async function link() {
     const current = editor.getAttributes("link").href as string | undefined;
-    const url = prompt("Link to (leave empty to remove the link):", current ?? "https://");
+    const url = await promptDialog({ title: "Link", label: "Link to (leave empty to remove the link)", value: current ?? "https://", ok: "Apply", allowEmpty: true });
     if (url === null) return;
     if (!url.trim() || url.trim() === "https://") chain().extendMarkRange("link").unsetLink().run();
     else chain().extendMarkRange("link").setLink({ href: url.trim() }).run();
@@ -116,7 +117,7 @@ export function Toolbar({ editor, onImages, onComment, onAi, aiReady, suggesting
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k" && editor.isFocused) {
         e.preventDefault();
-        link();
+        void link();
       }
     };
     addEventListener("keydown", onKey);
