@@ -21,13 +21,14 @@ function scriptComments(text, tsx) {
   const seen = new Map();
   const add = (ranges) => ranges && ranges.forEach((r) => seen.set(r.pos, r));
   const visit = (node) => {
+    if (node.kind === ts.SyntaxKind.JsxText) return;
     add(ts.getLeadingCommentRanges(text, node.pos));
     add(ts.getTrailingCommentRanges(text, node.end));
     if (ts.isJsxExpression(node) && !node.expression) {
       const start = node.getStart(sf);
       if (/^\{\s*\/\*[\s\S]*\*\/\s*\}$/.test(text.slice(start, node.end))) seen.set(start, { pos: start, end: node.end });
     }
-    ts.forEachChild(node, visit);
+    node.getChildren(sf).forEach(visit);
   };
   visit(sf);
   add(ts.getLeadingCommentRanges(text, sf.endOfFileToken.pos));

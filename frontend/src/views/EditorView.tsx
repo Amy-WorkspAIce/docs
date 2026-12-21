@@ -72,8 +72,6 @@ export function EditorView(props: Props) {
       .connect()
       .then((welcome) => {
         if (cancelled) provider.destroy();
-        // A viewer with nobody editing: there's no live text to follow (viewers never seed
-        // it), so show the saved page; it reloads when someone changes it.
         else if (welcome.readonly && !welcome.seeded) {
           provider.destroy();
           setSession({ mode: "classic" });

@@ -10,7 +10,7 @@ export const newId = () => Math.random().toString(36).slice(2, 12);
 
 export const CommentMark = Mark.create({
   name: "comment",
-  excludes: "", // threads can overlap
+  excludes: "",
   inclusive: false,
   addAttributes() {
     return {
