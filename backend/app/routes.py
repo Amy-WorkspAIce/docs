@@ -7,6 +7,7 @@ from typing import Literal
 
 from amy_common.ai import AIClient, AIError
 from amy_common.images import TYPES, ImageError, Images
+from amy_common.scopes import OLD_GRANT
 from fastapi import (
     APIRouter,
     Depends,
@@ -176,12 +177,13 @@ class KeyScope(BaseModel):
 
 def _set_scopes(request: Request, key_id: str, scopes: list[str] | None, role: str,
                 keep: bool = False) -> list[str]:  # fmt: skip
-    """Give a key its scopes (or its role's, if none are given). Returns unknown scopes."""
+    """Give a key its scopes, or its role's least privilege if none are given (AMY-129: an
+    editor reads and writes, never spaces:admin). Returns unknown scopes."""
     ident = request.app.state.identity
     if scopes is None:
         if keep and ident.scopes_of(key_id) is not None:
             return []
-        scopes = SCOPES.reads() if role == "viewer" else SCOPES.ids()
+        scopes = SCOPES.for_role(role)
     have, unknown = SCOPES.known(scopes)
     ident.set_scopes(key_id, have)
     return unknown
@@ -295,7 +297,9 @@ async def put_hub_account(request: Request, hub_id: str, body: HubAccount) -> di
         unknown = _set_scopes(request, row["id"], list(body.grants["scopes"] or []), role)
         notes += [f"Docs has no scope {s}" for s in unknown]
     else:
-        _set_scopes(request, row["id"], None, role, keep=True)
+        request.app.state.identity.set_scopes(row["id"], [OLD_GRANT])
+        notes.append("Docs: the grant has no scopes, so it may do nothing; update the Admin "
+                     "Dashboard")  # fmt: skip
     spaces = body.grants.get("spaces", body.grants.get("projects"))
     request.app.state.identity.set_bot_grant(
         row["name"], None if spaces is None else list(spaces), role, body.sponsor

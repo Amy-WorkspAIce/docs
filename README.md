@@ -11,6 +11,10 @@ and edits your documents. Every change, yours or Amy's, is kept in the document'
   only if its Docs grant names the key (`amy.py request --app docs:SBE:editor`); other keys are
   refused, naming the grant to add. A space someone makes later with that key is shared with the
   bot at its role.
+- **No scopes, no access** (AMY-129): a hub service account may only do what its scopes list. A
+  grant from an Admin Dashboard too old to send scopes may do nothing (a 403 asks to update the
+  Admin Dashboard), and a key given only a role gets least privilege: a viewer reads, an editor
+  reads and writes, never `spaces:admin`.
 - **What a bot makes is shared with its sponsor** (AMY-183): the person who made or approved the
   account in the hub gets editor on the spaces it creates (the install's owner if none); the
   response says who (`shared_with`).

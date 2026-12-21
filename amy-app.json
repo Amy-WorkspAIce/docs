@@ -31,37 +31,43 @@
       "id": "pages:read",
       "label": "Read pages",
       "description": "Spaces, pages, revisions, exports, search",
-      "write": false
+      "write": false,
+      "admin": false
     },
     {
       "id": "comments:read",
       "label": "Read comments",
       "description": "Comments and suggestions",
-      "write": false
+      "write": false,
+      "admin": false
     },
     {
       "id": "pages:write",
       "label": "Change pages",
       "description": "Create, edit, move, delete and restore pages",
-      "write": true
+      "write": true,
+      "admin": false
     },
     {
       "id": "comments:write",
       "label": "Comment",
       "description": "Add, reply to and resolve comments; accept or reject suggestions",
-      "write": true
+      "write": true,
+      "admin": false
     },
     {
       "id": "spaces:admin",
       "label": "Manage spaces",
       "description": "Create spaces, change their settings, share them and pages, import (also from Confluence)",
-      "write": true
+      "write": true,
+      "admin": true
     },
     {
       "id": "ai:use",
       "label": "Use writing help",
       "description": "Write and rewrite with AI",
-      "write": true
+      "write": true,
+      "admin": false
     }
   ],
   "grant_items": {

@@ -13,6 +13,7 @@ from starlette.websockets import WebSocketDisconnect
 from app.config import Settings
 from app.db import Database
 from app.main import create_app
+from app.scopes import SCOPES
 from tests.conftest import AUTH
 
 SECRET = "hub-secret"  # noqa: S105
@@ -192,7 +193,8 @@ def test_service_keys_and_hub_accounts(hub, mcp):
     key = "amy_" + "k" * 40
     r = hub.put("/api/service-keys/hub/a1", headers=AUTH, json={
         "name": "claude", "key_hash": hashlib.sha256(key.encode()).hexdigest(),
-        "grants": {"spaces": ["ENG", "NOPE"], "role": "editor"}})  # fmt: skip
+        "grants": {"spaces": ["ENG", "NOPE"], "role": "editor",
+                   "scopes": SCOPES.for_role("editor")}})  # fmt: skip
     assert r.status_code == 200 and r.json()["notes"] == [
         "No space NOPE in Docs yet: claude may create it"
     ]

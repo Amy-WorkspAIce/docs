@@ -3,6 +3,7 @@ updating a page from Markdown (AMY-184)."""
 
 import hashlib
 
+from app.scopes import SCOPES
 from tests.conftest import AUTH
 from tests.test_accounts import hub, page, signin  # noqa: F401
 
@@ -10,7 +11,8 @@ from tests.test_accounts import hub, page, signin  # noqa: F401
 def hub_bot(c, key, spaces, sponsor="sam"):
     r = c.put("/api/service-keys/hub/a1", headers=AUTH, json={
         "name": "storybook", "key_hash": hashlib.sha256(key.encode()).hexdigest(),
-        "grants": {"spaces": spaces, "role": "editor"}, "sponsor": sponsor})  # fmt: skip
+        "grants": {"spaces": spaces, "role": "editor", "scopes": SCOPES.ids()},
+        "sponsor": sponsor})  # fmt: skip
     assert r.status_code == 200, r.text
     return {"Authorization": f"Bearer {key}"}
 
@@ -59,3 +61,20 @@ def test_update_a_page_from_markdown_amy_184(client):
     assert both.status_code == 400
     back = client.get(f"/api/documents/{other['id']}?format=markdown", headers=AUTH).json()
     assert "| a | b |" in back["markdown"] and "# Plan" in back["markdown"]
+
+
+def test_amy_129_grants_without_scopes_may_do_nothing(hub):  # noqa: F811
+    signin(hub, "alex", "admin")
+    key = "amy_" + "o" * 40
+    r = hub.put("/api/service-keys/hub/old", headers=AUTH, json={
+        "name": "oldbot", "key_hash": hashlib.sha256(key.encode()).hexdigest(),
+        "grants": {"spaces": ["SBE"], "role": "editor"}})  # fmt: skip
+    assert any("update the Admin Dashboard" in n for n in r.json()["notes"])
+    r = hub.get("/api/spaces", headers={"Authorization": f"Bearer {key}"})
+    assert r.status_code == 403 and "AMY-129" in r.json()["detail"]
+
+
+def test_amy_129_role_only_keys_never_get_spaces_admin():
+    assert "spaces:admin" not in SCOPES.for_role("editor")
+    assert "pages:write" in SCOPES.for_role("editor")
+    assert SCOPES.for_role("viewer") == SCOPES.reads()

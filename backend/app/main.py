@@ -127,8 +127,9 @@ class ImmutableStaticFiles(StaticFiles):
 
 
 def _scope_older_keys(identity: Identity) -> None:
-    """Keys from before scopes (0.7) get them from their role, once: viewer reads, editor all."""
+    """Keys from before scopes (0.7) get them from their role, once, least privilege (AMY-129):
+    viewer reads, editor reads and writes, never spaces:admin."""
     for k in identity.service_keys():
         if k["scopes"] is None:
             editor = "editor" in identity.bot_items("space", k["name"]).values()
-            identity.set_scopes(k["id"], SCOPES.ids() if editor else SCOPES.reads())
+            identity.set_scopes(k["id"], SCOPES.for_role("editor" if editor else "viewer"))
