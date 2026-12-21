@@ -32,3 +32,4 @@ strategy repo). Read `docs/design.md` first.
   in a comment. Linter directives (`# noqa`, `# type: ignore`, `// @ts-expect-error`) are fine.
   CI enforces it: `python scripts/no_comments.py` (Python, YAML, TOML, shell, Dockerfiles) and
   `node ../scripts/no-comments.mjs` from `frontend/` (TS, JS, CSS, HTML).
+- Scripts print UTF-8 (AMY-186): every Python script's entry point calls `utf8_output()` first, which reconfigures stdout and stderr to UTF-8 with `errors="replace"` (copy it from `scripts/no_comments.py`), so non-ASCII text can't crash on a Windows console or a pipe. Node scripts already write UTF-8.

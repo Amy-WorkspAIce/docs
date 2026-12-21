@@ -69,7 +69,15 @@ def git(*args: str, cwd: Path | None = None) -> str:
     return subprocess.check_output([exe, *args], cwd=cwd, text=True)  # noqa: S603
 
 
+def utf8_output() -> None:
+    """Print UTF-8 whatever the console's code page, so non-ASCII text can't crash (AMY-186)."""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
+
+
 def main() -> int:
+    utf8_output()
     root = Path(git("rev-parse", "--show-toplevel").strip())
     files = git("ls-files", cwd=root).splitlines()
     bad = []
