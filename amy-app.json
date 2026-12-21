@@ -63,5 +63,9 @@
       "description": "Write and rewrite with AI",
       "write": true
     }
-  ]
+  ],
+  "grant_items": {
+    "key": "spaces",
+    "label": "Spaces"
+  }
 }

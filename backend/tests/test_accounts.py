@@ -193,7 +193,9 @@ def test_service_keys_and_hub_accounts(hub, mcp):
     r = hub.put("/api/service-keys/hub/a1", headers=AUTH, json={
         "name": "claude", "key_hash": hashlib.sha256(key.encode()).hexdigest(),
         "grants": {"spaces": ["ENG", "NOPE"], "role": "editor"}})  # fmt: skip
-    assert r.status_code == 200 and r.json()["notes"] == ["No space NOPE in Docs"]
+    assert r.status_code == 200 and r.json()["notes"] == [
+        "No space NOPE in Docs yet: claude may create it"
+    ]
     claude = {"Authorization": f"Bearer {key}"}
     made = hub.post("/api/documents", headers=claude, json={"title": "By Claude", "space": "ENG"})
     assert made.status_code == 201 and made.json()["created_by"] == "claude"

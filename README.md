@@ -5,6 +5,19 @@ or Google Docs that **Amy can work in**. Ask in chat ("write a project brief", "
 section to my Q3 plan", "what did I decide in the offsite notes?") and Amy finds, reads, writes
 and edits your documents. Every change, yours or Amy's, is kept in the document's history.
 
+## Bots and Markdown (v0.11)
+
+- **A bot makes only what its grant names** (AMY-182): a hub service account may create a space
+  only if its Docs grant names the key (`amy.py request --app docs:SBE:editor`); other keys are
+  refused, naming the grant to add. A space someone makes later with that key is shared with the
+  bot at its role.
+- **What a bot makes is shared with its sponsor** (AMY-183): the person who made or approved the
+  account in the hub gets editor on the spaces it creates (the install's owner if none); the
+  response says who (`shared_with`).
+- **Update from Markdown** (AMY-184): `PUT`/`PATCH /api/documents/{id}` take `markdown` as well
+  as `html` (converted the same way as on create; not both), and `GET /api/documents/{id}?format=markdown`
+  adds the page as `markdown`, so a script can keep pages in step with Markdown files.
+
 ## Features (v0.8)
 
 - **Files for Home** (v0.8): `GET/PATCH/DELETE /api/files` (from `amy_common.files`) lists the

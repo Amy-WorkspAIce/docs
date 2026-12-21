@@ -212,7 +212,7 @@ def _grant(request: Request, name: str, keys: list[str], role: str, check: bool 
         if sp is None:
             if check:
                 raise HTTPException(404, f'No space "{k}".')
-            notes.append(f"No space {k} in Docs")
+            notes.append(f"No space {k} in Docs yet: {name} may create it")
             continue
         if check and access.space_role(sp) != "owner":
             raise HTTPException(403, f"Only the owner of {sp['key']} can give a bot access to it.")
@@ -278,6 +278,7 @@ class HubAccount(BaseModel):
     name: str = Field(min_length=2, max_length=32)
     key_hash: str = Field(min_length=64, max_length=64)
     grants: dict = Field(default_factory=dict)
+    sponsor: str | None = Field(default=None, max_length=60)
 
 
 @router.put("/service-keys/hub/{hub_id}")
@@ -296,6 +297,9 @@ async def put_hub_account(request: Request, hub_id: str, body: HubAccount) -> di
     else:
         _set_scopes(request, row["id"], None, role, keep=True)
     spaces = body.grants.get("spaces", body.grants.get("projects"))
+    request.app.state.identity.set_bot_grant(
+        row["name"], None if spaces is None else list(spaces), role, body.sponsor
+    )
     if spaces is not None:
         notes += _grant(request, row["name"], list(spaces), role, check=False)
     return {"name": row["name"], "notes": notes}
@@ -386,6 +390,7 @@ class NewDocument(BaseModel):
 class DocumentPatch(BaseModel):
     title: str | None = Field(default=None, max_length=300)
     html: str | None = Field(default=None, max_length=MAX_HTML)
+    markdown: str | None = Field(default=None, max_length=MAX_HTML)
     base_version: int | None = None
     client: str | None = Field(default=None, max_length=40)
 
@@ -404,11 +409,19 @@ async def list_documents(
     return _run(_docs(request).listing, q, trash, space)
 
 
+def _html_of(html: str | None, markdown: str | None) -> str | None:
+    """A document's HTML from ``html`` or ``markdown`` (never both), the same way for create
+    and update (AMY-184)."""
+    if html is not None and markdown is not None:
+        raise HTTPException(400, "Send html or markdown, not both.")
+    if html is not None:
+        return files.sanitize(html)
+    return convert.to_html(markdown) if markdown is not None else None
+
+
 @router.post("/documents", status_code=201)
 async def create_document(request: Request, body: NewDocument) -> dict:
-    html = (
-        files.sanitize(body.html) if body.html is not None else convert.to_html(body.markdown or "")
-    )
+    html = _html_of(body.html, body.markdown) or convert.to_html("")
     docs = _docs(request)
     doc = _run(docs.create, body.title, html, space=body.space, parent=body.parent)
     return _full({**doc, **docs.place_of(doc), "role": docs.get(doc["id"])["role"]})
@@ -419,21 +432,31 @@ def _get(request: Request, doc_id: str, need: str = "viewer", deleted: bool = Fa
 
 
 @router.get("/documents/{doc_id}")
-async def get_document(request: Request, doc_id: str) -> dict:
-    """A document with your role on it, its space, the pages above it and under it."""
+async def get_document(
+    request: Request, doc_id: str, format: Literal["html", "markdown"] = "html"
+) -> dict:
+    """A document with your role on it, its space, the pages above it and under it;
+    ``format=markdown`` adds its text as ``markdown`` (the same Markdown PUT/PATCH accept)."""
     docs = _docs(request)
     doc = _get(request, doc_id)
-    return _full({**doc, **docs.place_of(doc)})
+    out = _full({**doc, **docs.place_of(doc)})
+    if format == "markdown":
+        out["markdown"] = convert.to_markdown(suggest.accepted(doc["html"]))
+    return out
 
 
 @router.put("/documents/{doc_id}")
+@router.patch("/documents/{doc_id}")
 async def save_document(request: Request, doc_id: str, body: DocumentPatch) -> dict:
+    """Change a document's title and content, as ``html`` or ``markdown`` (AMY-184);
+    ``base_version`` refuses (409) if it changed since."""
     _get(request, doc_id, "editor")
+    html = _html_of(body.html, body.markdown)
     try:
         doc = _docs(request).save(
             doc_id,
             title=body.title,
-            html=files.sanitize(body.html) if body.html is not None else None,
+            html=html,
             base_version=body.base_version,
             client=body.client,
         )

@@ -169,21 +169,29 @@ class Documents:
         from app.access import current
 
         actor = current()
-        if actor.bot:
-            raise AccessError("Bots can't make spaces; ask a person to make one and share it.")
         key = (key or "").strip().upper()
         if not KEY.match(key):
             raise DocsError("A space key is 2-10 letters or digits, starting with a letter "
                             "(like ENG).")  # fmt: skip
         if self.db.space(key):
             raise DocsError(f"There is already a space with the key {key}.")
+        if self.access is not None:
+            self.access.id.bot_may_create(actor, key, "space")
         owner = None
         if self.access is not None:
             owner = self.access.id.owner() if actor.service else actor.username
         s = self.db.insert_space(key, (name or "").strip()[:120] or key,
                                  (description or "")[:5000], owner)  # fmt: skip
+        shared = None
+        if self.access is not None:
+            ident = self.access.id
+            for name, role in ident.bots_granted(key):
+                if not ident.same(name, owner):
+                    ident.set_share("space", s["id"], name, role, "hub", owner)
+            shared = ident.share_bot_made("space", s["id"], actor, owner=owner)
         self._space_changed(s)
-        return {**s, "personal": False, "role": "owner"}
+        out = {**s, "personal": False, "role": "owner"}
+        return out | {"shared_with": shared} if shared else out
 
     def update_space(self, ref: str, fields: dict) -> dict:
         s = self.space(ref, "owner")
