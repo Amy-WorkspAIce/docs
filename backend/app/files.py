@@ -237,6 +237,10 @@ def _block(doc, node, list_level: int = 0) -> None:
             else:
                 _block(doc, child, list_level)
     elif name == "pre":
+        if convert.code_language(node) == "mermaid":
+            label = doc.add_paragraph()
+            note = label.add_run("Diagram (Mermaid source; it is drawn in Docs and on GitHub)")
+            note.italic = True
         p = doc.add_paragraph()
         run = p.add_run(node.get_text())
         run.font.name = "Consolas"

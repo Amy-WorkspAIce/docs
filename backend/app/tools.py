@@ -11,7 +11,7 @@ import time
 from collections.abc import Callable
 
 import httpx
-from amy_common import charts
+from amy_common import charts, diagrams
 from amy_common.images import MAX_BYTES, ImageError, Images
 from amy_common.mcp import McpTool, ToolFailed
 
@@ -28,7 +28,8 @@ INSTRUCTIONS = (
     "tools: they edit just the part you name, keep the rest as it was, and save every change "
     "as a revision the user can undo. Prefer small edits (edit_document, replace_section, "
     "add_to_document) over rewriting a whole document. Put charts in with add_chart (give the "
-    "numbers; it draws them) and pictures with add_image. To propose changes for the user to "
+    "numbers; it draws them), boxes-and-arrows diagrams with add_diagram (Mermaid source) and "
+    "pictures with add_image. To propose changes for the user to "
     "review instead of making them, pass as_suggestion: they show as tracked changes the user "
     "accepts or rejects. Comment on a passage with add_comment; read the user's comments with "
     "list_comments."
@@ -258,6 +259,21 @@ def tools(docs: Documents, images: Images, http: Callable[[], httpx.AsyncClient]
         src = images.save(png)
         return place(doc, src, title or "Chart", str(args.get("caption") or ""), args,
                      f'a {args.get("type") or "bar"} chart')  # fmt: skip
+
+    async def add_diagram(args: dict) -> str:
+        doc = get(args)
+        try:
+            source = diagrams.check(str(args.get("source") or ""))
+        except diagrams.DiagramError as exc:
+            raise ToolFailed(str(exc)) from exc
+        caption = " ".join(str(args.get("caption") or "").split())
+        md = diagrams.fence(source) + (f"\n\n*{caption}*" if caption else "")
+        after = str(args.get("after_section") or "").strip() or None
+        try:
+            html = convert.insert(doc["html"], md, after, bool(args.get("at_start")))
+        except convert.EditError as exc:
+            raise edit_error(exc) from exc
+        return change(doc, html, f"Added a {diagrams.kind_of(source)} diagram.")
 
     async def add_image(args: dict) -> str:
         doc = get(args)
@@ -600,6 +616,27 @@ def tools(docs: Documents, images: Images, http: Callable[[], httpx.AsyncClient]
                 **WHERE,
             },
             ["document", "type", "labels", "series"],
+        ),
+        McpTool(
+            "add_diagram",
+            "Add a diagram",
+            "Draw boxes and arrows in a document from Mermaid source: flowcharts, sequence, "
+            "state, class and ER diagrams, timelines, Gantt charts, mind maps. Docs draws it, it "
+            "can be edited later, and it exports to Markdown as a ```mermaid block (GitHub draws "
+            'those too). Example source: "flowchart LR\\n  Idea --> Draft --> Review --> Done". '
+            "For charts of numbers, use add_chart.",
+            add_diagram,
+            {
+                "document": DOC,
+                "source": {
+                    "type": "string",
+                    "description": "Mermaid source, starting with the diagram type (flowchart "
+                    "LR, sequenceDiagram, stateDiagram-v2, classDiagram, erDiagram, gantt...)",
+                },
+                "caption": {"type": "string", "description": "A line under the diagram"},
+                **WHERE,
+            },
+            ["document", "source"],
         ),
         McpTool(
             "add_image",

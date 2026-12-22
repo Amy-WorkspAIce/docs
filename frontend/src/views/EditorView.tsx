@@ -11,6 +11,7 @@ import { StarterKit } from "@tiptap/starter-kit";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Route } from "../App";
 import { ConflictError, ago, getApiKey, getPref, setPref, whoDid, type Api, type Doc, type Thread, type WriteAction } from "../api";
+import { CodeBlock } from "../codeblock";
 import { CollabProvider, colorFor, type Welcome } from "../collab";
 import { follow } from "../events";
 import { CommentMark, ResizableImage, SuggestDelete, SuggestInsert, Suggesting, listSuggestions, threadsAt } from "../extensions";
@@ -141,7 +142,8 @@ function DocEditor({ api, id, onError, go, onSpace, session, onReconnect }: Prop
 
   const extensions = useMemo(
     () => [
-      StarterKit.configure({ link: { openOnClick: false, autolink: true, defaultProtocol: "https" }, ...(provider ? { undoRedo: false } : {}) }),
+      StarterKit.configure({ codeBlock: false, link: { openOnClick: false, autolink: true, defaultProtocol: "https" }, ...(provider ? { undoRedo: false } : {}) }),
+      CodeBlock,
       Placeholder.configure({ placeholder: "Start writing, or ask Amy to draft it…" }),
       TextAlign.configure({ types: ["heading", "paragraph"] }),
       Highlight.configure({ multicolor: false }),

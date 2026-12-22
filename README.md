@@ -5,6 +5,19 @@ or Google Docs that **Amy can work in**. Ask in chat ("write a project brief", "
 section to my Q3 plan", "what did I decide in the offsite notes?") and Amy finds, reads, writes
 and edits your documents. Every change, yours or Amy's, is kept in the document's history.
 
+## Code and diagrams (v0.13, AMY-187)
+
+- **Code blocks keep their language** through Markdown import, editing, `?format=markdown` and
+  export (```` ```python ```` stays ```` ```python ````), with a language picker on each block and
+  highlighting for common languages. Unknown languages stay plain.
+- **Mermaid diagrams**: a ```` ```mermaid ```` block is drawn as a diagram (flowchart, sequence,
+  state, class, ER, Gantt, timeline, mind map...). **Edit diagram** shows the source with a live
+  preview; a diagram that doesn't parse shows its source and the error. Mermaid loads only on
+  pages that have one. Revision previews draw them too.
+- **Word export** keeps a diagram as its Mermaid source under a "Diagram (Mermaid source)" label
+  (Word can't draw Mermaid); Markdown export keeps the block, which GitHub also draws.
+- **Amy's `add_diagram` tool** puts a diagram in a document from Mermaid source, checked first.
+
 ## Bots and Markdown (v0.11)
 
 - **A bot makes only what its grant names** (AMY-182): a hub service account may create a space

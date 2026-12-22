@@ -31,10 +31,22 @@ class _Converter(MarkdownConverter):
         return super().convert_li(el, text, parent_tags)
 
 
+def code_language(pre: Tag) -> str:
+    """The language a code block is marked with (``<code class="language-xxx">``), or ""."""
+    code = pre.find("code")
+    for cls in (code.get("class") or []) if isinstance(code, Tag) else []:
+        if cls.startswith("language-") and len(cls) > 9:
+            return cls[9:]
+    return ""
+
+
 def _to_md(html: str) -> str:
-    return _Converter(heading_style="ATX", bullets="-", code_language="", strip=["span"]).convert(
-        html
-    )
+    return _Converter(
+        heading_style="ATX",
+        bullets="-",
+        code_language_callback=code_language,
+        strip=["span"],
+    ).convert(html)
 
 
 def to_html(markdown: str) -> str:

@@ -37,7 +37,7 @@ def test_protocol(client, mcp):
     tools = {t["name"]: t for t in mcp.rpc("tools/list").json()["result"]["tools"]}
     assert set(tools) == {"list_documents", "read_document", "create_document", "edit_document",
                           "replace_section", "add_to_document", "rewrite_document", "delete_document",
-                          "add_chart", "add_image", "list_comments", "add_comment", "reply_comment",
+                          "add_chart", "add_diagram", "add_image", "list_comments", "add_comment", "reply_comment",
                           "resolve_comment", "list_suggestions", "accept_suggestions",
                           "reject_suggestions", "list_spaces", "read_space", "create_space",
                           "move_document"}  # fmt: skip

@@ -1,3 +1,4 @@
+import { enhance } from "@amy-workspaice/suite/code";
 import { useEffect, useState } from "react";
 import { ago, whoDid, type Api, type Doc, type Revision } from "../api";
 import { Icon } from "../icons";
@@ -61,7 +62,7 @@ export function Revisions({ api, id, version, onRestored, onClose, onError }: Pr
             {open.note && ` · ${open.note}`}
           </p>
           <h3>{open.title}</h3>
-          <div className="doc-body preview" dangerouslySetInnerHTML={{ __html: open.html }} />
+          <div key={open.id} ref={enhance} className="doc-body preview" dangerouslySetInnerHTML={{ __html: open.html }} />
         </div>
       ) : list === null ? (
         <p className="muted small">Loading…</p>
