@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { Route } from "../App";
 import { ago, type Api, type ShareInfo, type ShareKind, type SharedWithMe, type Space, type TreePage } from "../api";
-import { Icon } from "../icons";
+import { Icon } from "@amy-workspaice/suite/icons";
 
 type Role = "viewer" | "editor";
 const label = (u: string) => (u === "*" ? "Everyone signed in" : u);

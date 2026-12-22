@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Route } from "../App";
 import { ago, whoDid, type Api, type DocSummary } from "../api";
 import { follow } from "../events";
-import { Icon } from "../icons";
+import { Icon } from "@amy-workspaice/suite/icons";
 import { confirmDialog } from "@amy-workspaice/suite/dialog";
 
 type Props = { api: Api; onError: (e: unknown) => void; go: (r: Route) => void; trash?: boolean };

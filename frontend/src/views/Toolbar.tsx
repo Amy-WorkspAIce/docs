@@ -1,7 +1,7 @@
 import { useEditorState, type Editor } from "@tiptap/react";
 import { useEffect, useRef, useState } from "react";
 import type { Api, WriteAction } from "../api";
-import { Icon, type IconName } from "../icons";
+import { Icon, type IconName } from "@amy-workspaice/suite/icons";
 import { promptDialog } from "@amy-workspaice/suite/dialog";
 
 export const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
@@ -166,8 +166,8 @@ export function Toolbar({ editor, onImages, onComment, onAi, aiReady, suggesting
       <AiMenu ready={aiReady} selected={s.selected} onAi={onAi} />
       {s.table && (
         <span className="tool-group table-tools">
-          <button type="button" className="tool wide" onClick={() => chain().addRowAfter().run()}>+ Row</button>
-          <button type="button" className="tool wide" onClick={() => chain().addColumnAfter().run()}>+ Column</button>
+          <button type="button" className="tool wide" onClick={() => chain().addRowAfter().run()}><Icon name="plus" size={14} /> Row</button>
+          <button type="button" className="tool wide" onClick={() => chain().addColumnAfter().run()}><Icon name="plus" size={14} /> Column</button>
           <button type="button" className="tool wide" onClick={() => chain().deleteRow().run()}>− Row</button>
           <button type="button" className="tool wide" onClick={() => chain().deleteColumn().run()}>− Column</button>
           <button type="button" className="tool wide danger" onClick={() => chain().deleteTable().run()}>Delete table</button>

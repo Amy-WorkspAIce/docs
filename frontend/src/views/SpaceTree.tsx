@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Route } from "../App";
 import { getPref, setPref, type Api, type SpaceTree as Tree, type TreePage } from "../api";
 import { follow } from "../events";
-import { Icon } from "../icons";
+import { Icon } from "@amy-workspaice/suite/icons";
 
 type Props = {
   api: Api;

@@ -2,7 +2,7 @@ import { useEditorState, type Editor } from "@tiptap/react";
 import { useState } from "react";
 import { ago, whoDid, type Api, type Thread } from "../api";
 import { listSuggestions, removeComment, resolveSuggestions } from "../extensions";
-import { Icon } from "../icons";
+import { Icon } from "@amy-workspaice/suite/icons";
 
 export type Draft = { from: number; to: number; quote: string };
 

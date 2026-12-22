@@ -1,7 +1,7 @@
 import { enhance } from "@amy-workspaice/suite/code";
 import { useEffect, useState } from "react";
 import { ago, whoDid, type Api, type Doc, type Revision } from "../api";
-import { Icon } from "../icons";
+import { Icon } from "@amy-workspaice/suite/icons";
 
 type Props = {
   api: Api;
@@ -51,7 +51,7 @@ export function Revisions({ api, id, version, onRestored, onClose, onError }: Pr
         <div className="revision-preview">
           <div className="row-actions">
             <button className="link small" onClick={() => setOpen(null)}>
-              ← All versions
+              <Icon name="chevronLeft" size={14} /> All versions
             </button>
             <button className="primary" onClick={() => void restore()}>
               Restore this version

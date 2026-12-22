@@ -15,7 +15,7 @@ import { CodeBlock } from "../codeblock";
 import { CollabProvider, colorFor, type Welcome } from "../collab";
 import { follow } from "../events";
 import { CommentMark, ResizableImage, SuggestDelete, SuggestInsert, Suggesting, listSuggestions, threadsAt } from "../extensions";
-import { Icon } from "../icons";
+import { Icon } from "@amy-workspaice/suite/icons";
 import { AiPanel, CommentsPanel, SuggestionsPanel, type AiJob, type Draft } from "./Panels";
 import { Revisions } from "./Revisions";
 import { MoveDialog, ShareButton } from "./ShareViews";

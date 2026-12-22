@@ -3,7 +3,7 @@ import { Api, AuthError, getApiKey, setApiKey, type Me, type Space } from "./api
 import { follow } from "./events";
 import { DialogHost } from "@amy-workspaice/suite/dialog";
 import { useSuiteTheme } from "@amy-workspaice/suite/theme";
-import { Icon } from "./icons";
+import { Icon } from "@amy-workspaice/suite/icons";
 import { DocumentsView } from "./views/DocumentsView";
 import { EditorView } from "./views/EditorView";
 import { SettingsView } from "./views/SettingsView";
