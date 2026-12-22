@@ -1,4 +1,5 @@
 import { getHTMLFromFragment } from "@tiptap/core";
+import { DOMParser as PMDOMParser, Fragment, Slice } from "@tiptap/pm/model";
 import { Collaboration } from "@tiptap/extension-collaboration";
 import { CollaborationCaret } from "@tiptap/extension-collaboration-caret";
 import { Highlight } from "@tiptap/extension-highlight";
@@ -10,11 +11,11 @@ import { EditorContent, useEditor, useEditorState, type Editor } from "@tiptap/r
 import { StarterKit } from "@tiptap/starter-kit";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Route } from "../App";
-import { ConflictError, ago, getApiKey, getPref, setPref, whoDid, type Api, type Doc, type Thread, type WriteAction } from "../api";
+import { ConflictError, ago, getApiKey, getPref, myUsername, setPref, whoDid, type Api, type Doc, type Thread, type WriteAction } from "../api";
 import { CodeBlock } from "../codeblock";
 import { CollabProvider, colorFor, type Welcome } from "../collab";
 import { follow } from "../events";
-import { CommentMark, ResizableImage, SuggestDelete, SuggestInsert, Suggesting, listSuggestions, threadsAt } from "../extensions";
+import { CommentMark, ResizableImage, SuggestBlocks, SuggestDelete, SuggestInsert, Suggesting, listSuggestions, suggestChange, threadsAt } from "../extensions";
 import { Icon } from "@amy-workspaice/suite/icons";
 import { AiPanel, CommentsPanel, SuggestionsPanel, type AiJob, type Draft } from "./Panels";
 import { Revisions } from "./Revisions";
@@ -114,7 +115,11 @@ function DocEditor({ api, id, onError, go, onSpace, session, onReconnect }: Prop
   const [threads, setThreads] = useState<Thread[]>([]);
   const [activeThread, setActiveThread] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
-  const [suggesting, setSuggesting] = useState(false);
+  const [suggesting, setSuggestingState] = useState(() => getPref(`suggesting:${id}`) === "1");
+  const setSuggesting = (on: boolean) => {
+    setPref(`suggesting:${id}`, on ? "1" : "");
+    setSuggestingState(on);
+  };
   const [aiReady, setAiReady] = useState<boolean | null>(null);
   const [job, setJob] = useState<AiJob | null>(null);
   const [people, setPeople] = useState<{ name: string; color: string }[]>([]);
@@ -155,6 +160,7 @@ function DocEditor({ api, id, onError, go, onSpace, session, onReconnect }: Prop
       CommentMark,
       SuggestInsert,
       SuggestDelete,
+      SuggestBlocks,
       Suggesting,
       ...(provider
         ? [Collaboration.configure({ document: provider.doc }), CollaborationCaret.configure({ provider, user: provider.user })]
@@ -429,6 +435,17 @@ function DocEditor({ api, id, onError, go, onSpace, session, onReconnect }: Prop
     if (editor) editor.storage.suggesting.enabled = suggesting;
   }, [editor, suggesting]);
 
+  useEffect(() => {
+    if (!editor) return;
+    editor.storage.suggesting.author = myUsername();
+    api
+      .me()
+      .then((m) => {
+        editor.storage.suggesting.author = m.username || "you";
+      })
+      .catch(() => {});
+  }, [api, editor]);
+
   onClickThread.current = (pos: number) => {
     if (!editor) return;
     const found = threadsAt(editor.state, pos);
@@ -460,6 +477,14 @@ function DocEditor({ api, id, onError, go, onSpace, session, onReconnect }: Prop
       for (const file of files) {
         const { src } = await api.uploadImage(file);
         const alt = file.name.replace(/\.[^.]+$/, "");
+        if (editor.storage.suggesting.enabled) {
+          const where = at ?? editor.state.selection.from;
+          const node = editor.schema.nodes.image.create({ src, alt });
+          suggestChange(editor.view, where, where, new Slice(Fragment.from(node), 0, 0), editor.storage.suggesting.author, false);
+          editor.commands.focus();
+          at = undefined;
+          continue;
+        }
         const chain = editor.chain().focus();
         (at === undefined ? chain : chain.setTextSelection(at)).setImage({ src, alt }).run();
         at = undefined;
@@ -517,7 +542,18 @@ function DocEditor({ api, id, onError, go, onSpace, session, onReconnect }: Prop
     try {
       const html = await api.toHtml(job.text);
       const size = editor.state.doc.content.size;
-      if (how === "replace") {
+      if (suggesting) {
+        const box = document.createElement("div");
+        box.innerHTML = html;
+        const slice = PMDOMParser.fromSchema(editor.schema).parseSlice(box);
+        const [from, to] = how === "replace" ? [Math.min(job.from, size), Math.min(job.to, size)] : (() => {
+          const $to = editor.state.doc.resolve(Math.min(job.to, size));
+          const at = $to.depth >= 1 ? $to.after(1) : $to.pos;
+          return [at, at];
+        })();
+        suggestChange(editor.view, from, to, slice, "amy", false);
+        editor.commands.focus();
+      } else if (how === "replace") {
         editor.chain().focus().insertContentAt({ from: Math.min(job.from, size), to: Math.min(job.to, size) }, html).run();
       } else {
         const $to = editor.state.doc.resolve(Math.min(job.to, size));

@@ -5,6 +5,10 @@ A suggestion is markup the editor understands:
     <ins data-suggestion="s1" data-by="amy">new words</ins>
     <del data-suggestion="s1" data-by="amy">old words</del>
 
+Blocks without words to mark (code blocks and diagrams, images, lines) carry it themselves:
+
+    <pre data-suggestion="s1" data-by="amy" data-change="insert">...</pre>
+
 Accepting keeps the ``ins`` text and drops the ``del`` text; rejecting does the opposite. One id
 groups everything one change suggested (Amy's edit, or a run of typing), so it's accepted or
 rejected as a unit. A comment anchor is ``<span data-comment="thread id">quoted text</span>``.
@@ -22,6 +26,8 @@ from bs4 import BeautifulSoup, NavigableString, Tag
 from app import convert
 
 SUGGESTION = "[data-suggestion]"
+BLOCKS = ("pre", "img", "hr")
+BLOCK_ATTRS = ("data-suggestion", "data-by", "data-change")
 
 
 def new_id() -> str:
@@ -42,13 +48,22 @@ def _apply(html: str, keep: str, ids: set[str] | None) -> str:
         return html
     soup = _soup(html)
     touched: list[Tag] = []
-    for tag in soup.find_all(["ins", "del"], attrs={"data-suggestion": True}):
+    stays = "insert" if keep == "ins" else "delete"
+    for tag in soup.find_all(attrs={"data-suggestion": True}):
         if ids is not None and tag["data-suggestion"] not in ids:
             continue
         block = _top(tag, soup)
         if block is not None:
             touched.append(block)
-        if tag.name == keep:
+        if tag.name in BLOCKS and tag.get("data-change"):
+            if tag["data-change"] == stays:
+                for attr in BLOCK_ATTRS:
+                    del tag[attr]
+            else:
+                tag.decompose()
+        elif tag.name not in ("ins", "del"):
+            continue
+        elif tag.name == keep:
             tag.unwrap()
         else:
             tag.decompose()
@@ -81,19 +96,44 @@ def rejected(html: str, ids: set[str] | None = None) -> str:
 def listing(html: str) -> list[dict]:
     """Pending suggestions, in document order: id, who, inserted and deleted text."""
     found: dict[str, dict] = {}
-    for tag in _soup(html).find_all(["ins", "del"], attrs={"data-suggestion": True}):
+    for tag in _soup(html).find_all(attrs={"data-suggestion": True}):
+        block = tag.name in BLOCKS and tag.get("data-change")
+        if tag.name not in ("ins", "del") and not block:
+            continue
         s = found.setdefault(tag["data-suggestion"], {"id": tag["data-suggestion"],
                                                         "by": tag.get("data-by", "you"),
                                                         "inserted": "", "deleted": ""})  # fmt: skip
-        key = "inserted" if tag.name == "ins" else "deleted"
-        s[key] = (s[key] + " " + tag.get_text(" ")).strip()
+        inserted = tag["data-change"] == "insert" if block else tag.name == "ins"
+        key = "inserted" if inserted else "deleted"
+        s[key] = (s[key] + " " + (_describe(tag) if block else tag.get_text(" "))).strip()
     return list(found.values())
 
 
+def _describe(tag: Tag) -> str:
+    """A block suggestion in words, for the review list."""
+    if tag.name == "img":
+        return f"[image: {tag.get('alt') or 'picture'}]"
+    if tag.name == "hr":
+        return "[line]"
+    code = tag.find("code")
+    language = " ".join(code.get("class") or []) if code else ""
+    kind = "diagram" if "language-mermaid" in language else "code"
+    return f"[{kind}: {tag.get_text(' ').strip()[:80]}]"
+
+
 def _wrap_text(block: Tag, name: str, attrs: dict, soup: BeautifulSoup) -> None:
-    """Wrap every piece of text in a block in <ins>/<del>."""
+    """Wrap every piece of text in a block in <ins>/<del>; code blocks, images and lines,
+    which have no words to wrap, are marked as a whole."""
+    change = "insert" if name == "ins" else "delete"
+    for tag in [block, *block.find_all(BLOCKS)]:
+        if (
+            tag.name in BLOCKS
+            and not tag.get("data-suggestion")
+            and not tag.find_parent(["ins", "del"])
+        ):
+            tag.attrs.update({**attrs, "data-change": change})
     for s in list(block.find_all(string=True)):
-        if not str(s).strip() or s.find_parent(["ins", "del"]):
+        if not str(s).strip() or s.find_parent(["ins", "del", "pre"]) or block.name == "pre":
             continue
         w = soup.new_tag(name, attrs=attrs)
         s.replace_with(w)
@@ -126,44 +166,82 @@ def _word_diff(old: Tag, new: Tag, attrs: dict, soup: BeautifulSoup) -> Tag:
     return out
 
 
+def _bare(html: str) -> str:
+    """A block without its comment highlights, which Markdown and read_document don't carry."""
+    if "data-comment" not in html:
+        return html
+    soup = _soup(html)
+    for span in soup.find_all("span", attrs={"data-comment": True}):
+        span.unwrap()
+    return str(soup)
+
+
+def _readable(html: str) -> tuple[list[str], list[str], str]:
+    """The document's blocks as they read with pending suggestions accepted (and without
+    comment highlights), each paired with
+    its stored HTML. A block that would read empty (a whole paragraph suggested away) rides
+    along with the block before it, so it's never lost; one at the very start comes back as
+    the third value."""
+    seen: list[str] = []
+    stored: list[str] = []
+    lead = ""
+    for block in convert.blocks(html):
+        reads = _bare(accepted(block))
+        if reads.strip():
+            seen.append(reads)
+            stored.append(block)
+        elif stored:
+            stored[-1] += block
+        else:
+            lead += block
+    return seen, stored, lead
+
+
+def _tags(html: str) -> list[Tag]:
+    return [t for t in _soup(html).contents if isinstance(t, Tag)]
+
+
 def as_suggestion(old_html: str, new_html: str, by: str = "amy") -> tuple[str, str | None]:
-    """The old document with the change to ``new_html`` written as one suggestion. Blocks that
-    didn't change stay exactly as they were. Returns (html, suggestion id or None if nothing
-    changed)."""
+    """The old document with the change to ``new_html`` written as one suggestion, credited to
+    ``by``. ``new_html`` is compared with the old document as it reads with its pending
+    suggestions accepted (what read_document and ``format=markdown`` give), so those stay as
+    they were. Blocks that didn't change stay exactly as they were. Returns (html, suggestion
+    id or None if nothing changed)."""
     sid = new_id()
     attrs = {"data-suggestion": sid, "data-by": by}
-    old_blocks = convert.blocks(old_html)
+    seen, old_blocks, lead = _readable(old_html)
     new_blocks = convert.blocks(new_html)
     soup = _soup("")
     out: list[str] = []
     changed = False
-    matcher = difflib.SequenceMatcher(a=old_blocks, b=new_blocks, autojunk=False)
+    matcher = difflib.SequenceMatcher(a=seen, b=new_blocks, autojunk=False)
     for op, i1, i2, j1, j2 in matcher.get_opcodes():
         if op == "equal":
             out += old_blocks[i1:i2]
             continue
         changed = True
-        olds = [_soup(b).find() for b in old_blocks[i1:i2]]
+        olds = [_tags(b) for b in old_blocks[i1:i2]]
         news = [_soup(b).find() for b in new_blocks[j1:j2]]
         if op == "replace" and len(olds) == len(news):
-            for o, n in zip(olds, news, strict=True):
-                if o is not None and n is not None and o.name == n.name and _plain(o) and _plain(n):
+            for (o, *rest), n in zip(olds, news, strict=True):
+                if n is not None and o.name == n.name and _plain(o) and _plain(n):
                     out.append(str(_word_diff(o, n, attrs, soup)))
-                    continue
-                for tag, name in ((o, "del"), (n, "ins")):
-                    if tag is not None:
-                        _wrap_text(tag, name, attrs, soup)
-                        out.append(str(tag))
+                else:
+                    for tag, name in ((o, "del"), (n, "ins")):
+                        if tag is not None:
+                            _wrap_text(tag, name, attrs, soup)
+                            out.append(str(tag))
+                out += [str(t) for t in rest]
             continue
-        for o in olds:
-            if o is not None:
+        for tags in olds:
+            for o in tags:
                 _wrap_text(o, "del", attrs, soup)
                 out.append(str(o))
         for n in news:
             if n is not None:
                 _wrap_text(n, "ins", attrs, soup)
                 out.append(str(n))
-    return ("".join(out), sid) if changed else (old_html, None)
+    return (lead + "".join(out), sid) if changed else (old_html, None)
 
 
 class QuoteNotFound(ValueError):

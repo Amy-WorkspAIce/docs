@@ -84,14 +84,19 @@ and edits your documents. Every change, yours or Amy's, is kept in the document'
 - **Comments** on any passage: threads with replies, resolve and reopen. Amy can comment
   and reply too.
 - **Suggesting mode** (track changes): your edits show as insertions and strike-throughs
-  for others to accept or reject, one by one or all at once. Amy can suggest instead of
-  editing.
+  for others to accept or reject, one by one or all at once, credited to you by name. It
+  covers everything that adds words or blocks: typing, pasting, writing help (credited to
+  Amy), images, dividers and new code blocks; editing a code block or diagram suggests a
+  new version of it (the old one shows as removed until you accept). It stays on for that
+  page when you come back. Amy and scripts can suggest instead of editing too.
 - **History**: every version, who made it (you or Amy) and what changed; preview and restore.
 - **Live**: when Amy changes a document you have open, it updates in place. If you were typing
   at the same moment, you choose which version to keep (the other stays in history).
 - **Import** Word (.docx, pictures included), Markdown, HTML and text; **export** Word,
   Markdown, HTML (images embedded), or print to PDF. Exports show pending suggestions as
-  accepted (and leave comments out).
+  accepted (and leave comments out). Word exports have real links, a repeating table header
+  row and code in a "Code" style, so a copy saved by Word imports back the same (title,
+  code blocks and diagrams, checklist, divider, quotes).
 - **Search** titles and text; **trash** keeps deleted documents for 30 days.
 - **Amy's tools (MCP)** at `/mcp`: `list_spaces`, `read_space` (its page tree), `create_space`,
   `move_document`, `list_documents`, `read_document` (Markdown, or one section
@@ -99,8 +104,9 @@ and edits your documents. Every change, yours or Amy's, is kept in the document'
   `add_to_document`, `add_chart` (bar, line, area, pie, scatter... drawn from numbers),
   `add_image` (from a URL or base64), `rewrite_document`, `delete_document` (asks first);
   `list_comments`, `add_comment`, `reply_comment`, `resolve_comment`; `list_suggestions`,
-  `accept_suggestions`, `reject_suggestions`. The edit tools take `as_suggestion` to propose
-  a change as tracked changes instead of making it. Edits touch only the part they name, so
+  `accept_suggestions`, `reject_suggestions`. The edit tools (and `add_chart`, `add_diagram`,
+  `add_image`) take `as_suggestion` to propose a change as tracked changes instead of making
+  it. Edits touch only the part they name, so
   formatting elsewhere survives. Amy reads documents with suggestions accepted.
 
 ## Install
@@ -148,7 +154,7 @@ bot: the spaces it's scoped to). Spaces are named by key or id.
 | GET | `/api/service-accounts/me` | Who this key is, its `scopes` (null: not limited) and spaces. |
 | GET/POST | `/api/documents` | List (`?q=` searches, `?space=`, `?trash=true`) or create (`{title, html?, markdown?, space?, parent?}`). |
 | POST | `/api/documents/{id}/move` | `{space?, parent?, index?}`: move it (and the pages under it). |
-| GET/PUT/DELETE | `/api/documents/{id}` | Read (with `role`, `space`, `ancestors`, `children`); save `{title?, html?, base_version?}` (409 with the current document if it changed since `base_version`); move to trash with the pages under it (`?forever=true` from the trash: the space's owner). |
+| GET/PUT/DELETE | `/api/documents/{id}` | Read (with `role`, `space`, `ancestors`, `children`); save `{title?, html? or markdown?, base_version?, as_suggestion?}` (409 with the current document if it changed since `base_version`; `as_suggestion` writes the change as one suggestion, credited to you or the bot, and returns its id as `suggestion`); move to trash with the pages under it (`?forever=true` from the trash: the space's owner). |
 | POST | `/api/documents/{id}/restore` | Take it out of the trash. |
 | GET | `/api/documents/{id}/revisions[/{rev}]` | History; one version with its HTML. |
 | POST | `/api/documents/{id}/revisions/{rev}/restore` | Restore a version (as a new one). |

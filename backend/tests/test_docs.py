@@ -116,13 +116,14 @@ def test_export_and_import(client):
     word = client.get(f"{url}?format=docx", headers=AUTH)
     parsed = DocxDocument(io.BytesIO(word.content))
     text = "\n".join(p.text for p in parsed.paragraphs)
-    assert "Ship docs and sheets (https://example.com)." in text and "☑ done" in text
+    assert "Ship docs and sheets." in text and "☑ done" in text
+    assert "https://example.com" in [r.target_ref for r in parsed.part.rels.values()]
     assert parsed.tables[0].cell(1, 1).text == "2"
 
     back = client.post(
         "/api/import", headers=AUTH, files={"file": ("Plan.docx", word.content)}
     ).json()
-    assert back["title"] == "Plan" and "Ship" in back["html"]
+    assert back["title"] == "Q3: plan" and "Ship" in back["html"]
     md_doc = client.post(
         "/api/import", headers=AUTH, files={"file": ("n.md", b"# Hi\n\nthere")}
     ).json()

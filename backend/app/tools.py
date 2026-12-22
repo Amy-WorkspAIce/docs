@@ -16,7 +16,7 @@ from amy_common.images import MAX_BYTES, ImageError, Images
 from amy_common.mcp import McpTool, ToolFailed
 
 from app import convert, suggest
-from app.access import AccessError, current
+from app.access import AccessError
 from app.db import Conflict
 from app.service import DocsError, Documents
 
@@ -31,7 +31,9 @@ INSTRUCTIONS = (
     "numbers; it draws them), boxes-and-arrows diagrams with add_diagram (Mermaid source) and "
     "pictures with add_image. To propose changes for the user to "
     "review instead of making them, pass as_suggestion: they show as tracked changes the user "
-    "accepts or rejects. Comment on a passage with add_comment; read the user's comments with "
+    "accepts or rejects. Do that whenever the user asks you to suggest, or the document "
+    "already has suggestions waiting (someone is reviewing changes in it). Comment on a "
+    "passage with add_comment; read the user's comments with "
     "list_comments."
 )
 
@@ -72,7 +74,7 @@ WHERE = {
 def tools(docs: Documents, images: Images, http: Callable[[], httpx.AsyncClient]) -> list[McpTool]:
     def who() -> str:
         """Amy for the API key (chat); a bot's or person's own name otherwise."""
-        return "amy" if current().service else docs.by()
+        return docs.suggester()
 
     def get(args: dict) -> dict:
         ref = str(args.get("document") or "")
@@ -90,7 +92,7 @@ def tools(docs: Documents, images: Images, http: Callable[[], httpx.AsyncClient]
         docs.need(doc, "editor")
         sid = None
         if suggestion:
-            html, sid = suggest.as_suggestion(doc["html"], html)
+            html, sid = suggest.as_suggestion(doc["html"], html, by=who())
             if sid is None:
                 raise ToolFailed("That wouldn't change anything.")
             note = "Suggested: " + note[0].lower() + note[1:]
@@ -240,7 +242,7 @@ def tools(docs: Documents, images: Images, http: Callable[[], httpx.AsyncClient]
             html = convert.insert(doc["html"], md, after, bool(args.get("at_start")))
         except convert.EditError as exc:
             raise edit_error(exc) from exc
-        return change(doc, html, f"Added {what}.")
+        return change(doc, html, f"Added {what}.", suggestion=bool(args.get("as_suggestion")))
 
     async def add_chart(args: dict) -> str:
         doc = get(args)
@@ -273,7 +275,8 @@ def tools(docs: Documents, images: Images, http: Callable[[], httpx.AsyncClient]
             html = convert.insert(doc["html"], md, after, bool(args.get("at_start")))
         except convert.EditError as exc:
             raise edit_error(exc) from exc
-        return change(doc, html, f"Added a {diagrams.kind_of(source)} diagram.")
+        return change(doc, html, f"Added a {diagrams.kind_of(source)} diagram.",
+                      suggestion=bool(args.get("as_suggestion")))  # fmt: skip
 
     async def add_image(args: dict) -> str:
         doc = get(args)
@@ -614,6 +617,7 @@ def tools(docs: Documents, images: Images, http: Callable[[], httpx.AsyncClient]
                 "y_label": {"type": "string"},
                 "caption": {"type": "string", "description": "A line under the chart"},
                 **WHERE,
+                "as_suggestion": AS_SUGGESTION,
             },
             ["document", "type", "labels", "series"],
         ),
@@ -635,6 +639,7 @@ def tools(docs: Documents, images: Images, http: Callable[[], httpx.AsyncClient]
                 },
                 "caption": {"type": "string", "description": "A line under the diagram"},
                 **WHERE,
+                "as_suggestion": AS_SUGGESTION,
             },
             ["document", "source"],
         ),
@@ -651,6 +656,7 @@ def tools(docs: Documents, images: Images, http: Callable[[], httpx.AsyncClient]
                 "alt": {"type": "string", "description": "What the image shows"},
                 "caption": {"type": "string", "description": "A line under the image"},
                 **WHERE,
+                "as_suggestion": AS_SUGGESTION,
             },
             ["document"],
         ),

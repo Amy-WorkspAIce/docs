@@ -98,7 +98,11 @@ export class Api {
     return this.request<T>(path, { method, body: body === undefined ? undefined : JSON.stringify(body) });
   }
 
-  me = () => this.request<Me>("/api/me");
+  me = () =>
+    this.request<Me>("/api/me").then((m) => {
+      signedInAs = m.username;
+      return m;
+    });
   users = () => this.request<{ username: string; role: string }[]>("/api/users");
   signOut = () => this.send<{ signed_out: boolean }>("POST", "/api/auth/sign-out");
   spaces = () => this.request<Space[]>("/api/spaces");
@@ -314,8 +318,13 @@ export type ChangeEvent = {
   client?: string | null;
 };
 
+let signedInAs = "";
+
+/** The name your own changes and suggestions are credited to. */
+export const myUsername = () => signedInAs || "you";
+
 export function whoDid(by: string): string {
-  return by === "amy" ? "Amy" : by === "you" ? "You" : by === "import" ? "Imported" : by;
+  return by === "amy" ? "Amy" : by === "you" || (signedInAs && by === signedInAs) ? "You" : by === "import" ? "Imported" : by;
 }
 
 export function ago(ts: number): string {

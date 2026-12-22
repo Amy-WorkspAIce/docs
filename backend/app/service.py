@@ -6,7 +6,7 @@ import re
 from collections import defaultdict
 
 from app import convert, suggest
-from app.access import Access, AccessError, Visible
+from app.access import Access, AccessError, Visible, current
 from app.db import Database
 
 KEY = re.compile(r"^[A-Z][A-Z0-9]{1,9}$")
@@ -57,6 +57,11 @@ class Documents:
 
     def by(self) -> str:
         return self.access.by() if self.access else "you"
+
+    def suggester(self) -> str:
+        """Who a suggestion is credited to: Amy for the API key (chat), else the person or bot
+        making it, so the review panel says whose words they are."""
+        return "amy" if current().service else self.by()
 
     def visible(self) -> Visible | None:
         return self.access.visible() if self.access else None
@@ -121,8 +126,6 @@ class Documents:
 
     def default_space(self) -> dict:
         """Where a new document without a space goes: your own space."""
-        from app.access import current
-
         me = self.access.me() if self.access else "me"
         s = self.personal_space(me)
         if s is None:
@@ -166,7 +169,6 @@ class Documents:
         return {**s, "personal": bool(s["personal"]), "role": "owner"}
 
     def create_space(self, key: str, name: str, description: str = "") -> dict:
-        from app.access import current
 
         actor = current()
         key = (key or "").strip().upper()

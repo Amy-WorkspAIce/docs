@@ -9,7 +9,11 @@ from html import escape
 from amy_common.images import SRC, ImageError, Images
 from bs4 import BeautifulSoup, NavigableString, Tag
 from docx import Document as DocxDocument
+from docx.enum.style import WD_STYLE_TYPE
 from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.opc.constants import RELATIONSHIP_TYPE
+from docx.oxml import OxmlElement
+from docx.oxml.ns import qn
 from docx.shared import Inches, Pt, RGBColor
 
 from app import convert, suggest
@@ -22,7 +26,7 @@ ALLOWED = {
 }  # fmt: skip
 ATTRS = {
     "a": {"href", "target", "rel"},
-    "img": {"src", "alt", "title", "width", "height", "data-align"},
+    "img": {"src", "alt", "title", "width", "height", "data-align", *suggest.BLOCK_ATTRS},
     "ins": {"data-suggestion", "data-by"},
     "del": {"data-suggestion", "data-by"},
     "li": {"data-type", "data-checked"},
@@ -34,7 +38,8 @@ ATTRS = {
     "mark": {"data-color", "style"},
     "span": {"style", "data-comment"},
     "code": {"class"},
-    "pre": {"class"},
+    "pre": {"class", *suggest.BLOCK_ATTRS},
+    "hr": set(suggest.BLOCK_ATTRS),
 }
 STYLED = {"p", "h1", "h2", "h3", "h4", "h5", "h6", "mark", "span", "td", "th"}
 SAFE_STYLE = re.compile(
@@ -87,6 +92,8 @@ def sanitize(html: str) -> str:
         for attr in ("data-suggestion", "data-comment"):
             if tag.get(attr) is not None and not re.fullmatch(r"[\w-]{1,40}", str(tag[attr])):
                 del tag[attr]
+        if tag.get("data-change") not in (None, "insert", "delete"):
+            del tag["data-change"]
         if tag.get("data-by") is not None and not re.fullmatch(
             r"[\w .-]{1,40}", str(tag["data-by"])
         ):
@@ -114,6 +121,65 @@ def store_data_images(html: str, images: Images) -> str:
 IMPORTABLE = (".md", ".markdown", ".txt", ".html", ".htm", ".docx")
 
 
+DIAGRAM_NOTE = "Diagram (Mermaid source; it is drawn in Docs and on GitHub)"
+CODE_STYLE = "Code"
+DIAGRAM_STYLE = "Code (diagram)"
+WORD_STYLES = f"""
+p[style-name='Title'] => p.doc-title:fresh
+p[style-name='Quote'] => blockquote > p:fresh
+p[style-name='Intense Quote'] => blockquote > p:fresh
+p[style-name='{DIAGRAM_STYLE}'] => pre.diagram:separator('\\n')
+p[style-name='{CODE_STYLE}'] => pre:separator('\\n')
+p[style-name='HTML Preformatted'] => pre:separator('\\n')
+"""
+
+
+def _from_word(html: str) -> tuple[str | None, str]:
+    """Mammoth's HTML made into what Docs writes, so a Word copy of a Docs export comes back
+    the same: the Title paragraph is the title, code and diagrams are code blocks, the
+    divider is a line and ☐/☑ lines are a checklist. (title or None, html)"""
+    soup = BeautifulSoup(html or "", "html.parser")
+    title = None
+    for p in soup.find_all("p", class_="doc-title"):
+        if title is None:
+            title = p.get_text(" ").strip() or None
+        p.decompose()
+    for pre in soup.find_all("pre"):
+        language = "mermaid" if "diagram" in (pre.get("class") or []) else None
+        code = soup.new_tag("code", attrs={"class": f"language-{language}"} if language else {})
+        code.string = pre.get_text()
+        pre.clear()
+        pre.attrs = {}
+        pre.append(code)
+    for p in soup.find_all("p"):
+        text = p.get_text().strip()
+        if text == DIAGRAM_NOTE:
+            p.decompose()
+        elif text and set(text) <= set("―─—_-") and len(text) >= 3:
+            p.replace_with(soup.new_tag("hr"))
+    for p in list(soup.find_all("p")):
+        if p.parent is None or not re.match(r"^\s*[☐☑]", p.get_text()):
+            continue
+        items = [p]
+        nxt = p.find_next_sibling()
+        while nxt is not None and nxt.name == "p" and re.match(r"^\s*[☐☑]", nxt.get_text()):
+            items.append(nxt)
+            nxt = nxt.find_next_sibling()
+        ul = soup.new_tag("ul", attrs={"data-type": "taskList"})
+        p.insert_before(ul)
+        for item in items:
+            done = item.get_text().lstrip().startswith("☑")
+            first = item.find(string=re.compile(r"[☐☑]"))
+            if first is not None:
+                first.replace_with(re.sub(r"^\s*[☐☑]\s?", "", str(first)))
+            attrs = {"data-type": "taskItem", "data-checked": str(done).lower()}
+            li = soup.new_tag("li", attrs=attrs)
+            li.extend(list(item.contents))
+            item.decompose()
+            ul.append(li)
+    return title, str(soup)
+
+
 def import_file(name: str, data: bytes, images: Images | None = None) -> tuple[str, str]:
     """(title, html) from an uploaded file. Raises ValueError for what can't be read."""
     lower = name.lower()
@@ -122,11 +188,12 @@ def import_file(name: str, data: bytes, images: Images | None = None) -> tuple[s
         import mammoth
 
         try:
-            result = mammoth.convert_to_html(io.BytesIO(data))
+            result = mammoth.convert_to_html(io.BytesIO(data), style_map=WORD_STYLES)
         except Exception as exc:  # noqa: BLE001
             raise ValueError("That doesn't look like a Word document.") from exc
-        html = store_data_images(result.value, images) if images else result.value
-        return title, sanitize(html)
+        named, html = _from_word(result.value)
+        html = store_data_images(html, images) if images else html
+        return named or title, sanitize(html)
     try:
         text = data.decode("utf-8-sig")
     except UnicodeDecodeError:
@@ -237,14 +304,12 @@ def _block(doc, node, list_level: int = 0) -> None:
             else:
                 _block(doc, child, list_level)
     elif name == "pre":
-        if convert.code_language(node) == "mermaid":
-            label = doc.add_paragraph()
-            note = label.add_run("Diagram (Mermaid source; it is drawn in Docs and on GitHub)")
-            note.italic = True
-        p = doc.add_paragraph()
-        run = p.add_run(node.get_text())
-        run.font.name = "Consolas"
-        run.font.size = Pt(9.5)
+        diagram = convert.code_language(node) == "mermaid"
+        if diagram:
+            doc.add_paragraph().add_run(DIAGRAM_NOTE).italic = True
+        style = _code_style(doc, DIAGRAM_STYLE if diagram else CODE_STYLE)
+        for line in node.get_text().rstrip("\n").split("\n"):
+            doc.add_paragraph(line, style=style)
     elif name == "table":
         _table(doc, node)
     elif name == "hr":
@@ -269,17 +334,55 @@ def _list(doc, node: Tag, level: int) -> None:
         if tasks:
             p.add_run("☑ " if li.get("data-checked") == "true" else "☐ ")
         nested = []
-        for child in li.children:
+        for child in _task_body(li) if tasks else li.children:
             if isinstance(child, Tag) and child.name in ("ul", "ol"):
                 nested.append(child)
             elif isinstance(child, Tag) and child.name == "p":
-                if p.runs and p.text.strip() and not tasks:
+                if p.runs and p.text.strip() and (not tasks or len(p.runs) > 1):
                     p = doc.add_paragraph(style=style)
                 _runs(p, child)
             else:
                 _inline(p, child, {})
         for sub in nested:
             _list(doc, sub, level + 1)
+
+
+def _task_body(li: Tag) -> list:
+    """A checklist item's own content: the editor wraps it as <label>checkbox</label>
+    <div><p>text</p></div>; the checkbox is drawn as ☐/☑ instead."""
+    out: list = []
+    for child in li.children:
+        if isinstance(child, Tag) and child.name == "label":
+            continue
+        if isinstance(child, Tag) and child.name == "div":
+            out += list(child.children)
+        else:
+            out.append(child)
+    return out
+
+
+def _code_style(doc, name: str):
+    """A paragraph style for code lines (Word's own copy of a Docs export reads back as code)."""
+    if name in [s.name for s in doc.styles]:
+        return doc.styles[name]
+    style = doc.styles.add_style(name, WD_STYLE_TYPE.PARAGRAPH)
+    style.base_style = doc.styles["Normal"]
+    style.font.name = "Consolas"
+    style.font.size = Pt(9.5)
+    fmt = style.paragraph_format
+    fmt.space_before = fmt.space_after = Pt(0)
+    fmt.line_spacing = 1.0
+    _shade(style.element, "F2F2F2")
+    return style
+
+
+def _shade(element, fill: str) -> None:
+    ppr = element.get_or_add_pPr()
+    shd = OxmlElement("w:shd")
+    shd.set(qn("w:val"), "clear")
+    shd.set(qn("w:color"), "auto")
+    shd.set(qn("w:fill"), fill)
+    ppr.append(shd)
 
 
 def _table(doc, node: Tag) -> None:
@@ -290,7 +393,12 @@ def _table(doc, node: Tag) -> None:
     table = doc.add_table(rows=len(rows), cols=width)
     table.style = "Table Grid"
     for r, tr in enumerate(rows):
-        for c, cell in enumerate(tr.find_all(["td", "th"], recursive=False)):
+        cells = tr.find_all(["td", "th"], recursive=False)
+        if cells and all(c.name == "th" for c in cells):
+            header = OxmlElement("w:tblHeader")
+            header.set(qn("w:val"), "true")
+            table.rows[r]._tr.get_or_add_trPr().append(header)
+        for c, cell in enumerate(cells):
             target = table.cell(r, c).paragraphs[0]
             _runs(target, cell, {"bold": cell.name == "th"})
 
@@ -340,18 +448,50 @@ def _inline(paragraph, node, fmt: dict) -> None:
         fmt["link"] = True
     elif name == "p" and paragraph.runs:
         paragraph.add_run().add_break()
+    href = str(node.get("href") or "") if name == "a" else ""
+    if re.match(r"^(https?:|mailto:)", href, re.I):
+        _hyperlink(paragraph, node, href, fmt)
+        return
     for child in node.children:
         _inline(paragraph, child, fmt)
-    if name == "a" and node.get("href") and node.get_text().strip() != node["href"]:
-        paragraph.add_run(f" ({node['href']})")
+    if href and node.get_text().strip() != href:
+        paragraph.add_run(f" ({href})")
+
+
+def _hyperlink(paragraph, node: Tag, href: str, fmt: dict) -> None:
+    """A link Word opens on Ctrl+click, around the link's own formatted text."""
+    rid = paragraph.part.relate_to(href, RELATIONSHIP_TYPE.HYPERLINK, is_external=True)
+    link = OxmlElement("w:hyperlink")
+    link.set(qn("r:id"), rid)
+    before = len(paragraph._p)
+    for child in node.children:
+        _inline(paragraph, child, fmt)
+    for run in list(paragraph._p)[before:]:
+        link.append(run)
+    paragraph._p.append(link)
 
 
 _images: Images | None = None
 
 
+def _as_png(data: bytes) -> tuple[bytes, str] | None:
+    """Word can't show WebP; a PNG copy of it."""
+    try:
+        from PIL import Image
+
+        with Image.open(io.BytesIO(data)) as img:
+            out = io.BytesIO()
+            img.save(out, "PNG")
+        return out.getvalue(), "image/png"
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def _picture(paragraph, node: Tag) -> None:
     found = _images.read_src(str(node.get("src") or "")) if _images else None
-    if found is None or found[1] == "image/webp":
+    if found is not None and found[1] == "image/webp":
+        found = _as_png(found[0])
+    if found is None:
         if node.get("alt"):
             paragraph.add_run(f"[{node['alt']}]").italic = True
         return

@@ -1,6 +1,8 @@
+import { Fragment, Slice } from "@tiptap/pm/model";
 import { useEditorState, type Editor } from "@tiptap/react";
 import { useEffect, useRef, useState } from "react";
 import type { Api, WriteAction } from "../api";
+import { newId, suggestChange } from "../extensions";
 import { Icon, type IconName } from "@amy-workspaice/suite/icons";
 import { promptDialog } from "@amy-workspaice/suite/dialog";
 
@@ -57,9 +59,28 @@ export function Toolbar({ editor, onImages, onComment, onAi, aiReady, suggesting
   });
   const chain = () => editor.chain().focus();
 
+  /** While suggesting, a new divider or a code block started on an empty line is a
+   * suggestion too; turning text that's already there into a code block is formatting. */
+  function suggestBlock(make: () => void) {
+    const was = editor.state.selection.$from.parent;
+    const empty = was.isTextblock && was.content.size === 0;
+    make();
+    const { $from } = editor.state.selection;
+    if (!suggesting || !empty || $from.parent.type.name !== "codeBlock" || $from.parent.attrs.suggestion) return;
+    const mark = { suggestion: newId(), suggestionBy: editor.storage.suggesting.author, suggestionChange: "insert" };
+    editor.view.dispatch(editor.state.tr.setNodeMarkup($from.before(), undefined, { ...$from.parent.attrs, ...mark }));
+  }
+
+  function divider() {
+    if (!suggesting) return chain().setHorizontalRule().run();
+    const { from, to } = editor.state.selection;
+    suggestChange(editor.view, from, to, new Slice(Fragment.from(editor.schema.nodes.horizontalRule.create()), 0, 0), editor.storage.suggesting.author, false);
+    editor.commands.focus();
+  }
+
   function setBlock(value: string) {
     if (value === "p") chain().setParagraph().run();
-    else if (value === "code") chain().toggleCodeBlock().run();
+    else if (value === "code") suggestBlock(() => chain().toggleCodeBlock().run());
     else chain().toggleHeading({ level: Number(value[1]) as 1 | 2 | 3 }).run();
   }
 
@@ -96,7 +117,7 @@ export function Toolbar({ editor, onImages, onComment, onAi, aiReady, suggesting
       { icon: "listNumber", label: "Numbered list", active: s.ordered, run: () => chain().toggleOrderedList().run() },
       { icon: "listTask", label: "Checklist", active: s.task, run: () => chain().toggleTaskList().run() },
       { icon: "quote", label: "Quote", active: s.quote, run: () => chain().toggleBlockquote().run() },
-      { icon: "rule", label: "Divider", run: () => chain().setHorizontalRule().run() },
+      { icon: "rule", label: "Divider", run: divider },
     ],
     [
       { icon: "alignLeft", label: "Align left", active: s.left, run: () => chain().setTextAlign("left").run() },

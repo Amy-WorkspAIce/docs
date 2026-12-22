@@ -397,6 +397,7 @@ class DocumentPatch(BaseModel):
     markdown: str | None = Field(default=None, max_length=MAX_HTML)
     base_version: int | None = None
     client: str | None = Field(default=None, max_length=40)
+    as_suggestion: bool = False
 
 
 class Move(BaseModel):
@@ -453,16 +454,28 @@ async def get_document(
 @router.patch("/documents/{doc_id}")
 async def save_document(request: Request, doc_id: str, body: DocumentPatch) -> dict:
     """Change a document's title and content, as ``html`` or ``markdown`` (AMY-184);
-    ``base_version`` refuses (409) if it changed since."""
-    _get(request, doc_id, "editor")
+    ``base_version`` refuses (409) if it changed since. ``as_suggestion`` writes the content
+    change as one tracked suggestion to accept or reject instead (AMY-27), compared with the
+    document as it reads with its pending suggestions accepted (``format=markdown``)."""
+    before = _get(request, doc_id, "editor")
     html = _html_of(body.html, body.markdown)
+    docs = _docs(request)
+    extra: dict = {}
+    sid = None
+    if body.as_suggestion and html is not None:
+        html, sid = suggest.as_suggestion(before["html"], html, by=docs.suggester())
+        if sid is None:
+            html = None
+        else:
+            extra = {"note": "Suggested changes", "new_revision": True}
     try:
-        doc = _docs(request).save(
+        doc = docs.save(
             doc_id,
             title=body.title,
             html=html,
             base_version=body.base_version,
             client=body.client,
+            **extra,
         )
     except KeyError:
         raise HTTPException(404, "No such document") from None
@@ -471,7 +484,8 @@ async def save_document(request: Request, doc_id: str, body: DocumentPatch) -> d
             {"detail": "This document changed since you opened it", "current": _full(exc.current)},
             status_code=409,
         )
-    return {k: doc[k] for k in ("id", "title", "version", "updated_at", "updated_by")}
+    out = {k: doc[k] for k in ("id", "title", "version", "updated_at", "updated_by")}
+    return out | ({"suggestion": sid} if sid else {})
 
 
 @router.post("/documents/{doc_id}/move")

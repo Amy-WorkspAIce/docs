@@ -27,7 +27,12 @@ function CodeBlockView({ node, updateAttributes, editor }: NodeViewProps) {
   const showSource = !diagram || (editor.isEditable && (editingDiagram || !source.trim()));
   const options = language && !CODE_LANGUAGES.includes(language) ? [language, ...CODE_LANGUAGES] : CODE_LANGUAGES;
   return (
-    <NodeViewWrapper className={diagram ? "code-node diagram-node" : "code-node"} data-language={language || undefined}>
+    <NodeViewWrapper
+      className={diagram ? "code-node diagram-node" : "code-node"}
+      data-language={language || undefined}
+      data-change={node.attrs.suggestion ? node.attrs.suggestionChange || undefined : undefined}
+      data-by={node.attrs.suggestion ? node.attrs.suggestionBy || undefined : undefined}
+    >
       {editor.isEditable && (
         <div className="code-node-bar" contentEditable={false}>
           <select
