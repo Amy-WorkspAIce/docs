@@ -68,6 +68,12 @@ CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS live_rooms (
+    document_id TEXT PRIMARY KEY,
+    epoch TEXT NOT NULL,
+    state BLOB NOT NULL,
+    updated_at REAL NOT NULL
+);
 """
 
 MIGRATIONS = [
@@ -129,6 +135,32 @@ class Database:
             )
             rows = db.execute(sql, (limit,)).fetchall()
         return [dict(r) for r in rows]
+
+    def live_room(self, doc_id: str) -> tuple[str, bytes] | None:
+        """A co-editing room kept from before a restart: (epoch, Yjs state)."""
+        with self.connect() as db:
+            row = db.execute(
+                "SELECT epoch, state FROM live_rooms WHERE document_id = ?", (doc_id,)
+            ).fetchone()
+        return (row["epoch"], bytes(row["state"])) if row else None
+
+    def keep_live_room(self, doc_id: str, epoch: str, state: bytes) -> None:
+        with self.connect() as db:
+            db.execute(
+                "INSERT INTO live_rooms VALUES (?, ?, ?, ?) ON CONFLICT(document_id) DO UPDATE "
+                "SET epoch = excluded.epoch, state = excluded.state, "
+                "updated_at = excluded.updated_at",
+                (doc_id, epoch, state, time.time()),
+            )
+
+    def drop_live_room(self, doc_id: str) -> None:
+        with self.connect() as db:
+            db.execute("DELETE FROM live_rooms WHERE document_id = ?", (doc_id,))
+
+    def prune_live_rooms(self, older_than: float) -> int:
+        with self.connect() as db:
+            cur = db.execute("DELETE FROM live_rooms WHERE updated_at < ?", (older_than,))
+            return cur.rowcount
 
     def get(self, doc_id: str, deleted: bool = False) -> dict | None:
         with self.connect() as db:

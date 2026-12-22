@@ -2,7 +2,7 @@
 import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate, removeAwarenessStates } from "y-protocols/awareness";
 import * as Y from "yjs";
 
-export type Welcome = { client: string; leader: boolean; seed: boolean; seeded: boolean; version: number; readonly?: boolean; name?: string };
+export type Welcome = { client: string; leader: boolean; seed: boolean; seeded: boolean; version: number; readonly?: boolean; name?: string; epoch?: string };
 export type CollabUser = { name: string; color: string };
 
 const DOC_UPDATE = 0;
@@ -15,10 +15,13 @@ export class CollabProvider {
   leader = false;
   hasState = false;
   closed = false;
+  connected = false;
+  epoch = "";
+  private foreign = false;
 
   onLeader?: () => void;
   onSeed?: () => void;
-  onReload?: (version: number, by: string) => void;
+  onReload?: (version: number, by: string, base: string | null) => void;
   onState?: () => void;
   onClose?: () => void;
 
@@ -30,16 +33,20 @@ export class CollabProvider {
     public user: CollabUser,
   ) {
     this.doc.on("update", (update: Uint8Array, origin: unknown) => {
-      if (origin !== this) this.send(DOC_UPDATE, update);
+      if (origin !== this && !this.foreign) this.send(DOC_UPDATE, update);
     });
     this.awareness.on("update", ({ added, updated, removed }: { added: number[]; updated: number[]; removed: number[] }, origin: unknown) => {
-      if (origin === this) return;
+      if (origin === this || this.foreign) return;
       this.send(AWARENESS, encodeAwarenessUpdate(this.awareness, [...added, ...updated, ...removed]));
     });
   }
 
-  /** Connect and sign in; resolves with the server's welcome, rejects if it can't. */
-  connect(timeout = 4000): Promise<Welcome> {
+  /**
+   * Connect and sign in; resolves with the server's welcome, rejects if it can't. Reconnecting
+   * after a drop, pass the room's `epoch`: if the server's room isn't the same one (it was
+   * started afresh), nothing is exchanged and the welcome says so (`epoch` differs).
+   */
+  connect(timeout = 4000, epoch?: string): Promise<Welcome> {
     return new Promise((resolve, reject) => {
       const scheme = location.protocol === "https:" ? "wss" : "ws";
       let ws: WebSocket;
@@ -51,6 +58,7 @@ export class CollabProvider {
       }
       ws.binaryType = "arraybuffer";
       this.ws = ws;
+      this.foreign = false;
       let welcomed = false;
       const timer = setTimeout(() => {
         if (!welcomed) {
@@ -62,9 +70,19 @@ export class CollabProvider {
       ws.onmessage = (ev) => {
         if (typeof ev.data === "string") {
           const m = JSON.parse(ev.data);
+          if (this.foreign) return;
           if (m.type === "welcome") {
             welcomed = true;
             clearTimeout(timer);
+            if (epoch !== undefined && (m.epoch !== epoch || !m.seeded)) {
+              this.foreign = true;
+              ws.close();
+              resolve(m as Welcome);
+              return;
+            }
+            this.foreign = false;
+            this.connected = true;
+            this.epoch = m.epoch ?? "";
             this.client = m.client;
             this.leader = m.leader;
             if (m.name && m.name !== this.user.name) this.user = { ...this.user, name: m.name };
@@ -74,9 +92,10 @@ export class CollabProvider {
             this.leader = true;
             this.onLeader?.();
           } else if (m.type === "seed") this.onSeed?.();
-          else if (m.type === "reload") this.onReload?.(m.version, m.by);
+          else if (m.type === "reload") this.onReload?.(m.version, m.by, typeof m.base_html === "string" ? m.base_html : null);
           return;
         }
+        if (this.foreign) return;
         const data = new Uint8Array(ev.data as ArrayBuffer);
         if (data[0] === DOC_UPDATE) {
           Y.applyUpdate(this.doc, data.subarray(1), this);
@@ -88,10 +107,21 @@ export class CollabProvider {
       };
       ws.onclose = () => {
         clearTimeout(timer);
+        if (this.ws === ws) {
+          this.connected = false;
+          this.leader = false;
+        }
         if (!welcomed) reject(new Error("Live editing isn't available"));
-        else if (!this.closed) this.onClose?.();
+        else if (!this.closed && !this.foreign && this.ws === ws) this.onClose?.();
       };
     });
+  }
+
+  /** Send everything this editor has, so changes made while offline reach the room (Yjs drops
+   * what the room already has). */
+  sendState() {
+    this.send(DOC_UPDATE, Y.encodeStateAsUpdate(this.doc));
+    this.send(AWARENESS, encodeAwarenessUpdate(this.awareness, [this.doc.clientID]));
   }
 
   private send(kind: number, payload: Uint8Array) {

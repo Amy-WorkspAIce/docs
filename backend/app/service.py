@@ -48,10 +48,13 @@ class Documents:
         self.access = access
         self.listeners: list = []
 
-    def _changed(self, doc: dict, kind: str = "changed", client: str | None = None) -> None:
+    def _changed(self, doc: dict, kind: str = "changed", client: str | None = None,
+                 before: dict | None = None) -> None:  # fmt: skip
         event = {"type": kind, "version": doc.get("version"), "by": doc.get("updated_by", "you"),
                  "client": client, "space": doc.get("space_id")}  # fmt: skip
         self.events.publish(doc["id"], event)
+        if before is not None:
+            event = {**event, "base_version": before["version"], "base_html": before["html"]}
         for listener in self.listeners:
             listener(doc["id"], event)
 
@@ -299,8 +302,10 @@ class Documents:
         if fields.get("title") is not None:
             fields["title"] = fields["title"].strip() or "Untitled"
         fields.setdefault("author", self.by())
+        outside = fields.get("html") is not None and client is None and self.listeners
+        before = self.db.get(doc_id) if outside else None
         doc = self.db.save(doc_id, **fields)
-        self._changed(doc, client=client)
+        self._changed(doc, client=client, before=before)
         return doc
 
     def move(self, doc_id: str, space: str | None = None, parent: str | None = None,

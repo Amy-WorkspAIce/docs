@@ -14,7 +14,9 @@ import type { Route } from "../App";
 import { ConflictError, ago, getApiKey, getPref, myUsername, setPref, whoDid, type Api, type Doc, type Thread, type WriteAction } from "../api";
 import { CodeBlock } from "../codeblock";
 import { CollabProvider, colorFor, type Welcome } from "../collab";
+import { planMerge } from "../docmerge";
 import { follow } from "../events";
+import { clearStash, stash, takeStashes } from "../offline";
 import { CommentMark, ResizableImage, SuggestBlocks, SuggestDelete, SuggestInsert, Suggesting, listSuggestions, suggestChange, threadsAt } from "../extensions";
 import { Icon } from "@amy-workspaice/suite/icons";
 import { AiPanel, CommentsPanel, SuggestionsPanel, type AiJob, type Draft } from "./Panels";
@@ -127,6 +129,11 @@ function DocEditor({ api, id, onError, go, onSpace, session, onReconnect }: Prop
   const canEdit = !doc?.role || doc.role !== "viewer";
 
   const version = useRef(0);
+  const synced = useRef<string | null>(null);
+  const offline = useRef(false);
+  const dropped = useRef<string | null>(null);
+  const keepTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const dirty = useRef(false);
   const titleDirty = useRef(false);
   const edits = useRef(0);
@@ -204,7 +211,20 @@ function DocEditor({ api, id, onError, go, onSpace, session, onReconnect }: Prop
 
   const leading = () => !provider || provider.leader;
 
+  function keepOffline() {
+    if (!editor || keepTimer.current) return;
+    keepTimer.current = setTimeout(() => {
+      keepTimer.current = null;
+      if (offline.current && dropped.current !== null) stash(id, dropped.current, editor.getHTML());
+    }, 1000);
+  }
+
   function changed() {
+    if (offline.current) {
+      setStatus("offline");
+      keepOffline();
+      return;
+    }
     if (!leading()) {
       setStatus("saved");
       return;
@@ -225,6 +245,7 @@ function DocEditor({ api, id, onError, go, onSpace, session, onReconnect }: Prop
       const size = editor.state.doc.content.size;
       editor.commands.setTextSelection({ from: Math.min(from, size), to: Math.min(to, size) });
       version.current = next.version;
+      synced.current = next.html;
       dirty.current = false;
       titleRef.current = next.title;
       setTitle(next.title);
@@ -247,32 +268,37 @@ function DocEditor({ api, id, onError, go, onSpace, session, onReconnect }: Prop
       const sendTitle = titleDirty.current;
       titleDirty.current = false;
       setStatus("saving");
+      const sent = html ? editor.getHTML() : null;
       const run = (async () => {
         try {
           const saved = await api.save(
             id,
-            html
-              ? { html: editor.getHTML(), title: titleRef.current, base_version: version.current, client: provider?.client }
+            sent !== null
+              ? { html: sent, title: titleRef.current, base_version: version.current, client: provider?.client }
               : { title: titleRef.current, client: provider?.client },
           );
           version.current = saved.version;
+          if (sent !== null) synced.current = sent;
           if (edits.current === startedAt) {
             dirty.current = false;
             setStatus("saved");
           }
+          if (!provider) clearStash(id);
           setDoc((d) => (d ? { ...d, ...saved } : d));
         } catch (e) {
           if (sendTitle) titleDirty.current = true;
           if (e instanceof ConflictError) {
-            if (provider) {
-              show(e.current);
-            } else {
-              setConflict(e.current);
-              setStatus("unsaved");
-            }
+            absorb.current(e.current, synced.current, provider ? "mine" : "ask");
           } else {
             setStatus("offline");
-            onError(e);
+            if (!provider && synced.current !== null && dirty.current) stash(id, synced.current, editor.getHTML());
+            if (!(e instanceof TypeError)) onError(e);
+            if (!retryTimer.current) {
+              retryTimer.current = setTimeout(() => {
+                retryTimer.current = null;
+                void save();
+              }, 5000);
+            }
           }
         }
       })();
@@ -284,6 +310,55 @@ function DocEditor({ api, id, onError, go, onSpace, session, onReconnect }: Prop
     [api, editor, id, onError, show, provider],
   );
 
+  const absorb = useRef<(next: Doc, base: string | null, rule: "mine" | "ask") => void>(() => {});
+  absorb.current = (next, base, rule) => {
+    if (!editor || next.version <= version.current) return;
+    const who = whoDid(next.updated_by);
+    const tell = (text: string) => {
+      setNotice(text);
+      setTimeout(() => setNotice(""), 6000);
+    };
+    if (rule === "ask" && !dirty.current) {
+      show(next);
+      tell(`${who} just updated this document.`);
+      return;
+    }
+    const merge = base === null ? null : planMerge(editor, base, next.html, "mine");
+    if (!merge || (rule === "ask" && merge.conflicts)) {
+      if (rule === "ask") {
+        setConflict(next);
+        setStatus("unsaved");
+      } else {
+        show(next);
+        tell(`${who} just updated this document.`);
+      }
+      return;
+    }
+    version.current = next.version;
+    synced.current = next.html;
+    if (!titleDirty.current && next.title !== titleRef.current) {
+      titleRef.current = next.title;
+      setTitle(next.title);
+    }
+    setDoc((d) => (d ? { ...d, ...next } : next));
+    merge.apply();
+    tell(
+      merge.conflicts
+        ? `${who} changed ${merge.conflicts === 1 ? "a part" : "parts"} you were editing. Yours is kept; theirs is in History.`
+        : `${who} just updated this document. Your edits are kept.`,
+    );
+  };
+
+  const bringBack = () => {
+    if (!editor) return;
+    let brought = false;
+    for (const kept of takeStashes(id)) brought = planMerge(editor, kept.base, kept.mine, "theirs").apply() || brought;
+    if (brought) {
+      setNotice("Brought back the changes you made while offline.");
+      setTimeout(() => setNotice(""), 6000);
+    }
+  };
+
   useEffect(() => {
     if (!editor) return;
     let live = true;
@@ -292,31 +367,28 @@ function DocEditor({ api, id, onError, go, onSpace, session, onReconnect }: Prop
       .then((d) => {
         if (!live) return;
         version.current = d.version;
+        synced.current = d.html;
         titleRef.current = d.title;
         setTitle(d.title);
         setDoc(d);
         onSpace?.(d.space?.key ?? null);
-        if (!provider) {
-          show(d);
+        const open = () => {
           editor.setEditable(d.role !== "viewer", false);
           setReady(true);
+          if (d.role !== "viewer") bringBack();
+        };
+        if (!provider) {
+          show(d);
+          open();
         } else {
           const seed = () => {
             editor.commands.setContent(d.html, { emitUpdate: false });
-            editor.setEditable(d.role !== "viewer", false);
-            setReady(true);
+            open();
           };
           provider.onSeed = seed;
           if (session.mode === "collab" && session.welcome.seed) seed();
-          else if (provider.hasState || (session.mode === "collab" && session.welcome.seeded)) {
-            editor.setEditable(d.role !== "viewer", false);
-            setReady(true);
-          } else {
-            provider.onState = () => {
-              editor.setEditable(d.role !== "viewer", false);
-              setReady(true);
-            };
-          }
+          else if (provider.hasState || (session.mode === "collab" && session.welcome.seeded)) open();
+          else provider.onState = open;
         }
         if (!d.html.trim()) editor.commands.focus();
       })
@@ -331,20 +403,73 @@ function DocEditor({ api, id, onError, go, onSpace, session, onReconnect }: Prop
 
   useEffect(() => {
     if (!provider || !editor) return;
-    provider.onReload = (_version, by) => {
+    let gone = false;
+    provider.onReload = (next, _by, base) => {
+      if (next <= version.current) return;
       api
         .document(id)
-        .then((next) => {
-          show(next);
-          setNotice(`${whoDid(by)} just updated this document.`);
-          setTimeout(() => setNotice(""), 5000);
-        })
+        .then((d) => absorb.current(d, base ?? synced.current, "mine"))
         .catch(() => {});
     };
-    provider.onLeader = () => changed();
+    provider.onLeader = () => {
+      api
+        .document(id)
+        .then((d) => {
+          if (d.version >= version.current) {
+            version.current = d.version;
+            synced.current = d.html;
+          }
+          changed();
+        })
+        .catch(() => changed());
+    };
     provider.onClose = () => {
-      setNotice("Lost the live connection. Reconnecting…");
-      void save().finally(() => setTimeout(onReconnect, 1500));
+      if (gone) return;
+      offline.current = true;
+      dropped.current = editor.getHTML();
+      setStatus("offline");
+      setNotice("You're offline. Keep writing: your changes stay here and go in when the connection is back.");
+      const epoch = provider.epoch;
+      const since = Date.now();
+      let wait = 1000;
+      const carryOver = () => {
+        if (dropped.current !== null) stash(id, dropped.current, editor.getHTML());
+        gone = true;
+        onReconnect();
+      };
+      const attempt = async () => {
+        if (gone) return;
+        try {
+          const welcome = await provider.connect(4000, epoch);
+          if (welcome.epoch === epoch && welcome.seeded) {
+            provider.sendState();
+            offline.current = false;
+            dropped.current = null;
+            clearStash(id);
+            setNotice("Back online. Your changes are in.");
+            setTimeout(() => setNotice(""), 4000);
+            setStatus("saved");
+            if (provider.leader) provider.onLeader?.();
+            return;
+          }
+          carryOver();
+          return;
+        } catch {}
+        if (Date.now() - since > 30000) {
+          const reachable = await api.document(id).then(() => true, () => false);
+          if (reachable) {
+            carryOver();
+            return;
+          }
+        }
+        wait = Math.min(wait * 2, 10000);
+        setTimeout(() => void attempt(), wait);
+      };
+      const now = () => {
+        if (offline.current && !gone) void attempt();
+      };
+      addEventListener("online", now, { once: true });
+      setTimeout(() => void attempt(), wait);
     };
     const who = () => {
       const list: { name: string; color: string }[] = [];
@@ -356,6 +481,7 @@ function DocEditor({ api, id, onError, go, onSpace, session, onReconnect }: Prop
     provider.awareness.on("change", who);
     who();
     return () => {
+      gone = true;
       provider.awareness.off("change", who);
       provider.destroy();
     };
@@ -404,13 +530,7 @@ function DocEditor({ api, id, onError, go, onSpace, session, onReconnect }: Prop
       api
         .document(id)
         .then((next) => {
-          if (next.version <= version.current) return;
-          if (dirty.current) setConflict(next);
-          else {
-            show(next);
-            setNotice(`${whoDid(next.updated_by)} just updated this document.`);
-            setTimeout(() => setNotice(""), 5000);
-          }
+          absorb.current(next, synced.current, "ask");
           loadComments();
         })
         .catch(() => {});
@@ -419,8 +539,9 @@ function DocEditor({ api, id, onError, go, onSpace, session, onReconnect }: Prop
 
   useEffect(() => {
     const warn = (e: BeforeUnloadEvent) => {
-      if (dirty.current || titleDirty.current) {
-        void save();
+      if (dirty.current || titleDirty.current || offline.current) {
+        if (offline.current && dropped.current !== null && editor) stash(id, dropped.current, editor.getHTML());
+        else void save();
         e.preventDefault();
       }
     };

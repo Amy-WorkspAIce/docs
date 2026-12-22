@@ -39,6 +39,7 @@ def create_app(settings: Settings | None = None, http: httpx.AsyncClient | None 
     async def lifespan(app: FastAPI):
         sweeper = asyncio.create_task(_empty_trash_daily(app))
         yield
+        app.state.collab.flush()
         sweeper.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await sweeper

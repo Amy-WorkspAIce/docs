@@ -343,7 +343,8 @@ def test_collab_room(client, mcp):
                        json={"html": "<p>hello</p>", "client": wa["client"]})  # fmt: skip
             mcp.call("edit_document", document=doc_id, find="hello", replace="hi")
             msg = json.loads(a.receive_text())
-            assert msg == {"type": "reload", "version": 3, "by": "amy"}
+            assert msg == {"type": "reload", "version": 3, "by": "amy", "base_version": 2,
+                           "base_html": "<p>hello</p>"}  # fmt: skip
     assert collab.rooms == {}
 
 
