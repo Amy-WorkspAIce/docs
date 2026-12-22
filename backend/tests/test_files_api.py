@@ -28,6 +28,11 @@ def test_files_api_as_the_person(hub):  # noqa: F811
     assert names["API"]["path"] == "Engineering / Design" and names["API"]["open"].startswith("/d/")
     assert "Sam's notes" not in names
     assert any(f["name"] == "Engineering" for f in got["folders"])
+    by_name = hub.get("/api/files?sort=name", headers=access("alex", "admin")).json()
+    assert by_name["sort"] == "name"
+    assert [i["name"] for i in by_name["items"] if i["name"] in names] == ["API", "Design"]
+    z_to_a = hub.get("/api/files?sort=name&dir=desc", headers=access("alex", "admin")).json()
+    assert [i["name"] for i in z_to_a["items"] if i["name"] in names] == ["Design", "API"]
     mine = hub.get("/api/files", headers=access("sam")).json()["items"]
     assert [i["name"] for i in mine] == ["Sam's notes"]
     assert (
