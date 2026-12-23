@@ -18,6 +18,11 @@
       "url_env": "AMY_AI_URL",
       "key_env": "AMY_AI_KEY",
       "optional": true
+    },
+    "directory": {
+      "url_env": "AMY_DIRECTORY_URL",
+      "key_env": "AMY_DIRECTORY_KEY",
+      "optional": true
     }
   },
   "provides": {

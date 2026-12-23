@@ -89,7 +89,8 @@ and edits your documents. Every change, yours or Amy's, is kept in the document'
   grammar, Shorter, Longer, Summarize, a tone, Translate, or say what to do; or Continue
   writing at the cursor. The result streams in; replace the selection or insert it below.
 - **Comments** on any passage: threads with replies, resolve and reopen. Amy can comment
-  and reply too.
+  and reply too. With Directory installed, comment, suggestion and revision authors show the
+  name and photo from their own card there, and clicking a name opens the card.
 - **Suggesting mode** (track changes): your edits show as insertions and strike-throughs
   for others to accept or reject, one by one or all at once, credited to you by name. It
   covers everything that adds words or blocks: typing, pasting, writing help (credited to

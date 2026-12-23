@@ -1,3 +1,4 @@
+import { personName, type PersonInfo } from "@amy-workspaice/suite/people";
 
 const PREFIX = "amy.docs.";
 
@@ -93,6 +94,8 @@ export class Api {
     return (resp.status === 204 ? undefined : await resp.json()) as T;
   }
 
+  people = (names: string[]) =>
+    this.request<{ people: Record<string, PersonInfo> }>(`/api/people/cards?u=${encodeURIComponent(names.join(","))}`).then((r) => r.people);
   system = () => this.request<SystemInfo>("/api/system");
   private send<T>(method: string, path: string, body?: unknown) {
     return this.request<T>(path, { method, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -324,7 +327,12 @@ let signedInAs = "";
 export const myUsername = () => signedInAs || "you";
 
 export function whoDid(by: string): string {
-  return by === "amy" ? "Amy" : by === "you" || (signedInAs && by === signedInAs) ? "You" : by === "import" ? "Imported" : by;
+  return by === "amy" ? "Amy" : by === "you" || (signedInAs && by === signedInAs) ? "You" : by === "import" ? "Imported" : personName(by);
+}
+
+/** A real member (not Amy, "you", an import or the signed-in person), who has a Directory card. */
+export function isMember(by: string): boolean {
+  return !!by && !["amy", "you", "import"].includes(by) && !(signedInAs && by === signedInAs);
 }
 
 export function ago(ts: number): string {

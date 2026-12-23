@@ -1,6 +1,7 @@
 import { enhance } from "@amy-workspaice/suite/code";
 import { useEffect, useState } from "react";
-import { ago, whoDid, type Api, type Doc, type Revision } from "../api";
+import { Person } from "@amy-workspaice/suite/people";
+import { ago, isMember, whoDid, type Api, type Doc, type Revision } from "../api";
 import { Icon } from "@amy-workspaice/suite/icons";
 
 type Props = {
@@ -72,7 +73,7 @@ export function Revisions({ api, id, version, onRestored, onClose, onError }: Pr
             <li key={r.id}>
               <button className={`revision ${r.author === "amy" ? "by-amy" : ""}`} onClick={() => void preview(r)}>
                 <span>
-                  <strong>{whoDid(r.author)}</strong> {i === 0 && <span className="tag">Current</span>}
+                  <strong>{isMember(r.author) ? <Person username={r.author} size={18} link={false} /> : whoDid(r.author)}</strong> {i === 0 && <span className="tag">Current</span>}
                 </span>
                 <span className="muted small">{r.note || (r.author === "you" ? "Edited" : "")}</span>
                 <span className="muted small">{ago(r.updated_at)}</span>

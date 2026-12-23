@@ -7,6 +7,7 @@ from contextlib import asynccontextmanager
 
 import httpx
 from amy_common.backup import apply_pending_restore, backup_router
+from amy_common.directory import DirectoryPeople
 from amy_common.files import files_router
 from amy_common.identity import Identity
 from amy_common.images import Images
@@ -73,6 +74,9 @@ def create_app(settings: Settings | None = None, http: httpx.AsyncClient | None 
     exporter = export.exporter(app.state.docs, app.state.images, settings.data_dir / "images")
     app.include_router(backup_router(settings.data_dir, "docs", __version__, exporter=exporter))
     app.include_router(routes.public)
+    app.include_router(
+        DirectoryPeople(settings.directory_url, settings.directory_key).router(require_api_key)
+    )
     app.include_router(routes.router)
     app.include_router(files_router(DocsFiles(app.state.docs), require_api_key))
     app.include_router(routes.mcp)

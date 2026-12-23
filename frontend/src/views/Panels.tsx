@@ -1,6 +1,7 @@
 import { useEditorState, type Editor } from "@tiptap/react";
 import { useState } from "react";
-import { ago, whoDid, type Api, type Thread } from "../api";
+import { Person } from "@amy-workspaice/suite/people";
+import { ago, isMember, whoDid, type Api, type Thread } from "../api";
 import { listSuggestions, removeComment, resolveSuggestions } from "../extensions";
 import { Icon } from "@amy-workspaice/suite/icons";
 
@@ -110,7 +111,7 @@ export function CommentsPanel({
           {t.comments.map((c) => (
             <div key={c.id} className={`comment ${c.author === "amy" ? "by-amy" : ""}`}>
               <div className="comment-head">
-                <strong>{whoDid(c.author)}</strong>
+                <strong>{isMember(c.author) ? <Person username={c.author} size={18} /> : whoDid(c.author)}</strong>
                 <span className="muted small">{ago(c.created_at)}</span>
                 {c.id !== t.id && (
                   <button className="link small" aria-label="Delete reply" onClick={(e) => (e.stopPropagation(), void act(() => api.deleteComment(id, c.id)))}>
@@ -189,7 +190,7 @@ export function SuggestionsPanel({ editor, onClose }: { editor: Editor; onClose:
           {list.map((s) => (
             <div key={s.id} className={`thread suggestion ${s.by === "amy" ? "by-amy" : ""}`}>
               <div className="comment-head">
-                <strong>{whoDid(s.by)}</strong>
+                <strong>{isMember(s.by) ? <Person username={s.by} size={18} /> : whoDid(s.by)}</strong>
               </div>
               {s.deleted && (
                 <p className="small">

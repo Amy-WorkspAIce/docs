@@ -29,6 +29,7 @@ SCOPES = ScopeMap(
         ("* /api/auth/sign-out", NEVER),
         ("GET /api/service-accounts/me", ANY),
         ("GET /api/scopes", ANY),
+        ("GET /api/people/cards", ANY),
         ("* /api/auth/hub", PUBLIC),
         ("GET /mcp", PUBLIC),
         ("POST /mcp", TOOLS),

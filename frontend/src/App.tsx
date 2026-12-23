@@ -1,3 +1,4 @@
+import { configurePeople } from "@amy-workspaice/suite/people";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Api, AuthError, getApiKey, setApiKey, type Me, type Space } from "./api";
 import { follow } from "./events";
@@ -44,6 +45,7 @@ function pathOf(r: Route): string {
 export function App({ signInError = "" }: { signInError?: string }) {
   const [key, setKey] = useState(getApiKey);
   const api = useMemo(() => new Api(key), [key]);
+  useEffect(() => configurePeople((names) => api.people(names)), [api]);
   const [route, setRoute] = useState<Route>(() => parse(location.pathname, location.search));
   const [error, setError] = useState(signInError);
   const [me, setMe] = useState<Me | null>(null);
