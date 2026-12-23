@@ -68,6 +68,13 @@ and edits your documents. Every change, yours or Amy's, is kept in the document'
   comment) or editor (write, add, move, delete), or with everyone signed in; a single page
   can be shared on its own (with the pages under it). *Shared with me* lists what others
   shared. Changes are saved under each person's name. Viewers see live edits read-only.
+- **Nothing typed is lost** (0.15): when Amy or a script changes a page you have open, the
+  change is merged in block by block, so typing that wasn't saved yet stays (a part you were
+  both changing keeps your version; theirs is in History). If the connection drops or Docs
+  restarts, keep writing: your changes stay in the browser and go in when it's back, merged
+  with what others did meanwhile. Live editing rooms are kept across restarts.
+- **One live connection per browser** (0.15): every Docs tab shares one stream of changes
+  (opened by one tab, passed to the others), so many open tabs never stall a page.
 - **Service keys** for scripts and agents: a named bot with its own key, scoped to the spaces
   you pick (Settings, admins). Service accounts made in the hub show up here too.
 - **Export by space**: the export is a folder per space, nested like the page tree.
