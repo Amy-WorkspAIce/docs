@@ -1,6 +1,6 @@
 [project]
 name = "amy-docs"
-version = "0.15.1"
+version = "0.15.2"
 description = "Docs: documents for Amy-WorkspAIce, that Amy can read and edit."
 license = "AGPL-3.0-or-later"
 requires-python = ">=3.11"
