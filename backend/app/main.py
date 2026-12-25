@@ -12,6 +12,7 @@ from amy_common.files import files_router
 from amy_common.identity import Identity
 from amy_common.images import Images
 from amy_common.mcp import McpServer
+from amy_common.people import account_events
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
@@ -74,9 +75,9 @@ def create_app(settings: Settings | None = None, http: httpx.AsyncClient | None 
     exporter = export.exporter(app.state.docs, app.state.images, settings.data_dir / "images")
     app.include_router(backup_router(settings.data_dir, "docs", __version__, exporter=exporter))
     app.include_router(routes.public)
-    app.include_router(
-        DirectoryPeople(settings.directory_url, settings.directory_key).router(require_api_key)
-    )
+    app.include_router(account_events(app.state.identity))
+    directory = DirectoryPeople(settings.directory_url, settings.directory_key)
+    app.include_router(directory.router(require_api_key, identity=app.state.identity))
     app.include_router(routes.router)
     app.include_router(files_router(DocsFiles(app.state.docs), require_api_key))
     app.include_router(routes.mcp)
