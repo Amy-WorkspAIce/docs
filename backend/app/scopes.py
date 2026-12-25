@@ -48,6 +48,7 @@ SCOPES = ScopeMap(
         ("* /api/spaces*", "spaces:admin"),
         ("* /api/import*", "spaces:admin"),
         ("GET /api/confluence/*", "pages:read"),
+        ("POST /api/meetings", "pages:write"),
         ("GET /api/documents/*/comments", "comments:read"),
         ("GET /api/documents/*/suggestions", "comments:read"),
         ("* /api/documents/*/comments*", "comments:write"),

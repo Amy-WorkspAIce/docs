@@ -4,22 +4,26 @@ import { ago, whoDid, type Api, type DocSummary } from "../api";
 import { follow } from "../events";
 import { Icon } from "@amy-workspaice/suite/icons";
 import { confirmDialog } from "@amy-workspaice/suite/dialog";
+import { SortControl, sortParams, useListSort, type ListSort } from "@amy-workspaice/suite/sort";
+
+const SORTS: ListSort[] = ["updated", "name", "updated_by"];
 
 type Props = { api: Api; onError: (e: unknown) => void; go: (r: Route) => void; trash?: boolean };
 
-/** All documents (or the trash): search, create, import. Updates live when Amy changes one. */
+/** All documents (or the trash): search, sort, create, import. Updates live when Amy changes one. */
 export function DocumentsView({ api, onError, go, trash = false }: Props) {
   const [docs, setDocs] = useState<DocSummary[] | null>(null);
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
+  const [order, setOrder] = useListSort("docs:list-sort", SORTS);
 
   const load = useCallback(() => {
     api
-      .documents(query, trash)
+      .documents(query, trash, "", sortParams(order))
       .then(setDocs)
       .catch(onError);
-  }, [api, query, trash, onError]);
+  }, [api, query, trash, order, onError]);
 
   useEffect(() => {
     const t = setTimeout(load, query ? 200 : 0);
@@ -83,10 +87,13 @@ export function DocumentsView({ api, onError, go, trash = false }: Props) {
       {trash ? (
         <p className="muted small">Deleted documents stay here for 30 days, then they're gone for good.</p>
       ) : (
-        <label className="search">
-          <Icon name="search" />
-          <input type="search" placeholder="Search titles and text" value={query} onChange={(e) => setQuery(e.target.value)} />
-        </label>
+        <div className="list-tools">
+          <label className="search">
+            <Icon name="search" />
+            <input type="search" placeholder="Search titles and text" value={query} onChange={(e) => setQuery(e.target.value)} />
+          </label>
+          <SortControl value={order} onChange={setOrder} choices={SORTS} />
+        </div>
       )}
       {docs === null ? (
         <p className="muted">Loading…</p>

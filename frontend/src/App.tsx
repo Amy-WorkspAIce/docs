@@ -7,6 +7,7 @@ import { useSuiteTheme } from "@amy-workspaice/suite/theme";
 import { Icon } from "@amy-workspaice/suite/icons";
 import { DocumentsView } from "./views/DocumentsView";
 import { EditorView } from "./views/EditorView";
+import { MeetingLink } from "./views/Meeting";
 import { SettingsView } from "./views/SettingsView";
 import { SharedView } from "./views/ShareViews";
 import { SpaceTree } from "./views/SpaceTree";
@@ -19,6 +20,7 @@ export type Route =
   | { view: "space"; key: string }
   | { view: "shared" }
   | { view: "confluence"; page: string }
+  | { view: "meeting"; search: string }
   | { view: "settings" };
 
 /** Routes are real paths (/d/<id>), so a document's address can be bookmarked or shared. */
@@ -27,6 +29,7 @@ function parse(path: string, search = ""): Route {
   if (conf) return { view: "confluence", page: conf[1] };
   const viewpage = path.endsWith("/viewpage.action") && new URLSearchParams(search).get("pageId");
   if (viewpage) return { view: "confluence", page: viewpage };
+  if (path === "/meeting" || path.startsWith("/meeting/")) return { view: "meeting", search };
   const doc = /^\/d\/([\w-]+)/.exec(path);
   if (doc) return { view: "doc", id: doc[1] };
   const space = /^\/s\/([\w-]+)/.exec(path);
@@ -39,6 +42,7 @@ function parse(path: string, search = ""): Route {
 
 function pathOf(r: Route): string {
   if (r.view === "confluence") return `/wiki/pages/${r.page}`;
+  if (r.view === "meeting") return `/meeting${r.search}`;
   return r.view === "doc" ? `/d/${r.id}` : r.view === "space" ? `/s/${r.key}` : r.view === "documents" ? "/" : `/${r.view}`;
 }
 
@@ -184,6 +188,7 @@ export function App({ signInError = "" }: { signInError?: string }) {
         {route.view === "space" && <SpaceView key={route.key} api={api} spaceKey={route.key} onError={onError} go={go} />}
         {route.view === "shared" && <SharedView api={api} onError={onError} go={go} />}
         {route.view === "confluence" && <ConfluenceLink api={api} page={route.page} go={go} />}
+        {route.view === "meeting" && <MeetingLink api={api} search={route.search} go={go} />}
         {route.view === "settings" && <SettingsView api={api} me={me} onSignOut={logout} />}
       </div>
     </div>

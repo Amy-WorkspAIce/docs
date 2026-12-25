@@ -25,6 +25,7 @@ from app import __version__, convert, files, suggest, writer
 from app.access import Access, AccessError, Actor
 from app.confluence_import import MAX_ZIP_BYTES, ConfluenceError
 from app.db import Conflict
+from app.meeting import Meeting
 from app.scopes import SCOPES
 from app.security import require_api_key
 from app.service import ALL, DocsError, Documents
@@ -409,9 +410,12 @@ class Move(BaseModel):
 @router.get("/documents")
 async def list_documents(
     request: Request, q: str = Query("", max_length=200), trash: bool = False,
-    space: str | None = Query(None, max_length=40),
+    space: str | None = Query(None, max_length=40), sort: str | None = None,
+    dir: str | None = None,
 ) -> list[dict]:  # fmt: skip
-    return _run(_docs(request).listing, q, trash, space)
+    """Documents, newest first, or sorted with ``sort`` (updated, name, updated_by) and ``dir``
+    (asc, desc) like Home's Files page (AMY-212)."""
+    return _run(_docs(request).listing, q, trash, space, sort=sort, direction=dir)
 
 
 def _html_of(html: str | None, markdown: str | None) -> str | None:
@@ -440,11 +444,12 @@ def _get(request: Request, doc_id: str, need: str = "viewer", deleted: bool = Fa
 async def get_document(
     request: Request, doc_id: str, format: Literal["html", "markdown"] = "html"
 ) -> dict:
-    """A document with your role on it, its space, the pages above it and under it;
+    """A document with your role on it, its space, the pages above it and under it, and the
+    Calendar ``meeting`` it holds the notes of (or null);
     ``format=markdown`` adds its text as ``markdown`` (the same Markdown PUT/PATCH accept)."""
     docs = _docs(request)
     doc = _get(request, doc_id)
-    out = _full({**doc, **docs.place_of(doc)})
+    out = _full({**doc, **docs.place_of(doc), "meeting": docs.db.meeting(doc_id)})
     if format == "markdown":
         out["markdown"] = convert.to_markdown(suggest.accepted(doc["html"]))
     return out
@@ -710,6 +715,14 @@ async def confluence_job(request: Request, jid: str) -> dict:
     if job is None or (job.by != _by(request) and not _actor(request).admin):
         raise HTTPException(404, "No such import.")
     return job.public()
+
+
+@router.post("/meetings")
+async def meeting_notes(request: Request, body: Meeting) -> dict:
+    """Open a Calendar meeting's notes page, making it the first time (AMY-220): Calendar's
+    "Meeting notes" button lands here. Returns the page's ``id`` and whether it's ``created``."""
+    doc, created = _run(_docs(request).meeting_notes, body.model_dump())
+    return {"id": doc["id"], "title": doc["title"], "created": created}
 
 
 @router.get("/confluence/pages/{page_id}")

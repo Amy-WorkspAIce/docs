@@ -136,6 +136,8 @@ a.button.disabled { opacity: 0.45; pointer-events: none; }
 .search input { flex: 1; min-width: 0; border: none; background: none; padding-left: 0; }
 .search input:focus { box-shadow: none; }
 .search:focus-within { box-shadow: var(--focus-ring); }
+.list-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin-bottom: var(--space-4); }
+.list-tools .search { flex: 1; min-width: 220px; margin-bottom: 0; }
 .doc-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border-top: 1px solid var(--line); }
 .doc-row { display: flex; align-items: center; gap: var(--space-2); border-bottom: 1px solid var(--line); }
 .doc-open { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: var(--space-3) var(--space-2); color: var(--ink); text-decoration: none; }
@@ -408,3 +410,5 @@ button.small { padding: var(--space-1) var(--space-2); font-size: 13px; }
 .diagram-node .diagram-preview { cursor: default; }
 .ProseMirror[contenteditable="true"] .diagram-node .diagram-preview { cursor: pointer; }
 .diagram-node .amy-code:not(.code-hidden) + .diagram-preview { border-top: 1px dashed var(--line, #ccc); margin-top: 6px; }
+.meeting-banner { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); margin: 0 0 var(--space-3); padding: var(--space-2) var(--space-3); border: 1px solid var(--line); border-left: 3px solid var(--accent, var(--line-strong)); background: var(--night-100); font-size: 14px; }
+.meeting-back { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; }

@@ -20,6 +20,7 @@ import { clearStash, stash, takeStashes } from "../offline";
 import { CommentMark, ResizableImage, SuggestBlocks, SuggestDelete, SuggestInsert, Suggesting, listSuggestions, suggestChange, threadsAt } from "../extensions";
 import { Icon } from "@amy-workspaice/suite/icons";
 import { AiPanel, CommentsPanel, SuggestionsPanel, type AiJob, type Draft } from "./Panels";
+import { MeetingBanner } from "./Meeting";
 import { Revisions } from "./Revisions";
 import { MoveDialog, ShareButton } from "./ShareViews";
 import { ExportMenu, Toolbar, imagesIn } from "./Toolbar";
@@ -779,6 +780,7 @@ function DocEditor({ api, id, onError, go, onSpace, session, onReconnect }: Prop
           </button>
         </span>
       </header>
+      {doc.meeting && <MeetingBanner meeting={doc.meeting} />}
       {conflict && (
         <div className="banner-row warn-row">
           <span>{whoDid(conflict.updated_by)} changed this document while you were editing.</span>

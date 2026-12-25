@@ -18,6 +18,7 @@ from amy_common.mcp import McpTool, ToolFailed
 from app import convert, suggest
 from app.access import AccessError
 from app.db import Conflict
+from app.meeting import Meeting
 from app.service import DocsError, Documents
 
 INSTRUCTIONS = (
@@ -120,7 +121,16 @@ def tools(docs: Documents, images: Images, http: Callable[[], httpx.AsyncClient]
 
     async def list_documents(args: dict) -> str:
         query = str(args.get("query") or "").strip()
-        found = docs.listing(query, space=str(args.get("space") or "") or None, limit=25)
+        try:
+            found = docs.listing(
+                query,
+                space=str(args.get("space") or "") or None,
+                limit=25,
+                sort=args.get("sort") or None,
+                direction=args.get("dir") or None,
+            )
+        except DocsError as exc:
+            raise ToolFailed(str(exc)) from exc
         spaces = {sp["id"]: sp["key"] for sp in docs.spaces()}
         if not found:
             return "No documents match." if query else "There are no documents yet."
@@ -185,6 +195,18 @@ def tools(docs: Documents, images: Images, http: Callable[[], httpx.AsyncClient]
         doc = docs.create(title, html, who(), "Created", space=space, parent=parent)
         sp = docs.db.space(doc["space_id"])
         return f'Created "{doc["title"]}" (id {doc["id"]}) in {sp["key"] if sp else "?"}.'
+
+    async def meeting_notes(args: dict) -> str:
+        try:
+            m = Meeting.model_validate(args).model_dump()
+        except ValueError as exc:
+            raise ToolFailed(
+                "Give the Calendar event's id, title and start (ISO date-time, as Calendar "
+                "shows it), and its guests if any."
+            ) from exc
+        doc, created = docs.meeting_notes(m, who())
+        made = "Made" if created else "Found"
+        return f'{made} the meeting notes "{doc["title"]}" (id {doc["id"]}).'
 
     async def edit_document(args: dict) -> str:
         doc = get(args)
@@ -490,12 +512,22 @@ def tools(docs: Documents, images: Images, http: Callable[[], httpx.AsyncClient]
         McpTool(
             "list_documents",
             "Find documents",
-            "List the user's documents, most recently changed first, or find them by words in "
-            "their title or text.",
+            "List the user's documents, most recently changed first (or sorted by name or by who "
+            "changed them last), or find them by words in their title or text.",
             list_documents,
             {
                 "query": {"type": "string", "description": "Words to look for (optional)"},
                 "space": {"type": "string", "description": "Only this space (its key, optional)"},
+                "sort": {
+                    "type": "string",
+                    "enum": ["updated", "name", "updated_by"],
+                    "description": "Order: updated (default, newest first), name, or updated_by",
+                },
+                "dir": {
+                    "type": "string",
+                    "enum": ["asc", "desc"],
+                    "description": "Direction (optional; newest first and A to Z by default)",
+                },
             },
             read_only=True,
         ),
@@ -524,6 +556,28 @@ def tools(docs: Documents, images: Images, http: Callable[[], httpx.AsyncClient]
                 "parent": {"type": "string", "description": "A page to put it under (id or title)"},
             },
             ["title"],
+        ),
+        McpTool(
+            "meeting_notes",
+            "Meeting notes",
+            "Open the notes page of a Calendar event, or make it the first time: a page with "
+            "the event's title, time and guests, and places for the agenda, notes and action "
+            "items. The page links back to the event, and Calendar's event opens it.",
+            meeting_notes,
+            {
+                "event": {"type": "string", "description": "The Calendar event's id"},
+                "occurrence": {
+                    "type": "string",
+                    "description": "For one meeting of a repeating event: its start date",
+                },
+                "title": {"type": "string"},
+                "start": {"type": "string", "description": "ISO date-time, e.g. 2027-01-05T14:00"},
+                "end": {"type": "string", "description": "ISO date-time (optional)"},
+                "all_day": {"type": "boolean"},
+                "tz": {"type": "string", "description": "Time zone name (optional)"},
+                "guests": {"type": "array", "items": {"type": "string"}},
+            },
+            ["event", "start"],
         ),
         McpTool(
             "edit_document",

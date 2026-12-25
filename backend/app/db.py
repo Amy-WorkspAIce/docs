@@ -74,6 +74,18 @@ CREATE TABLE IF NOT EXISTS live_rooms (
     state BLOB NOT NULL,
     updated_at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS meetings (
+    document_id TEXT PRIMARY KEY,
+    event TEXT NOT NULL,
+    occurrence TEXT NOT NULL DEFAULT '',
+    title TEXT NOT NULL DEFAULT '',
+    start TEXT NOT NULL,
+    end TEXT NOT NULL DEFAULT '',
+    all_day INTEGER NOT NULL DEFAULT 0,
+    tz TEXT NOT NULL DEFAULT '',
+    created_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS meetings_by_event ON meetings(event, occurrence);
 """
 
 MIGRATIONS = [
@@ -135,6 +147,36 @@ class Database:
             )
             rows = db.execute(sql, (limit,)).fetchall()
         return [dict(r) for r in rows]
+
+    def meeting_pages(self, event: str, occurrence: str = "") -> list[str]:
+        """The notes pages made for one meeting, oldest first."""
+        with self.connect() as db:
+            rows = db.execute(
+                "SELECT document_id FROM meetings WHERE event = ? AND occurrence = ? "
+                "ORDER BY created_at",
+                (event, occurrence),
+            ).fetchall()
+        return [r["document_id"] for r in rows]
+
+    def link_meeting(self, doc_id: str, m: dict) -> None:
+        with self.connect() as db:
+            db.execute(
+                "INSERT OR REPLACE INTO meetings (document_id, event, occurrence, title, start, "
+                "end, all_day, tz, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (doc_id, m["event"], m.get("occurrence") or "", m.get("title") or "",
+                 m["start"], m.get("end") or "", int(bool(m.get("all_day"))), m.get("tz") or "",
+                 time.time()),
+            )  # fmt: skip
+
+    def meeting(self, doc_id: str) -> dict | None:
+        """The Calendar event a page holds the notes of, if any."""
+        with self.connect() as db:
+            row = db.execute(
+                "SELECT event, occurrence, title, start, end, all_day, tz FROM meetings "
+                "WHERE document_id = ?",
+                (doc_id,),
+            ).fetchone()
+        return {**dict(row), "all_day": bool(row["all_day"])} if row else None
 
     def live_room(self, doc_id: str) -> tuple[str, bytes] | None:
         """A co-editing room kept from before a restart: (epoch, Yjs state)."""

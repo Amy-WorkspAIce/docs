@@ -7,6 +7,13 @@ and edits your documents. Every change, yours or Amy's, is kept in the document'
 
 ## Code and diagrams (v0.13, AMY-187)
 
+- **Meeting notes for Calendar events** (0.16, AMY-220): Calendar's **Meeting notes** button
+  opens `/meeting?event=…`, which finds the event's notes page or makes it (title, time,
+  attendees, then Agenda, Notes and Action items; one page per meeting of a repeating event).
+  The page shows which event it's for, with **Open in Calendar**. `POST /api/meetings` does
+  the same, `GET /api/documents/{id}` includes `meeting`, and Amy has `meeting_notes`.
+- **Sort the page list** (0.16, AMY-212) by last changed, name or who changed it last, either
+  way, like Home's Files page (`GET /api/documents?sort=&dir=`; `list_documents` takes them).
 - **Code blocks keep their language** through Markdown import, editing, `?format=markdown` and
   export (```` ```python ```` stays ```` ```python ````), with a language picker on each block and
   highlighting for common languages. Unknown languages stay plain.

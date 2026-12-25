@@ -129,8 +129,8 @@ export class Api {
   rotateServiceKey = (id: string) => this.send<{ key: string }>("POST", `/api/service-keys/${id}/rotate`);
   revokeServiceKey = (id: string) => this.send<void>("DELETE", `/api/service-keys/${id}`);
 
-  documents = (q = "", trash = false, space = "") =>
-    this.request<DocSummary[]>(`/api/documents?q=${encodeURIComponent(q)}${trash ? "&trash=true" : ""}${space ? `&space=${encodeURIComponent(space)}` : ""}`);
+  documents = (q = "", trash = false, space = "", order: Record<string, string> = {}) =>
+    this.request<DocSummary[]>(`/api/documents?${new URLSearchParams({ q, ...(trash ? { trash: "true" } : {}), ...(space ? { space } : {}), ...order })}`);
   document = (id: string) => this.request<Doc>(`/api/documents/${id}`);
   create = (title = "Untitled", html = "", where: { space?: string; parent?: string } = {}) =>
     this.request<Doc>("/api/documents", { method: "POST", body: JSON.stringify({ title, html, ...where }) });
@@ -198,6 +198,8 @@ export class Api {
   startConfluenceImport = (body: { cloud?: ConfluenceSite; file?: string; spaces: { confluence: string; key: string }[] }) =>
     this.send<ConfluenceJob>("POST", "/api/import/confluence", body);
   confluenceJob = (id: string) => this.request<ConfluenceJob>(`/api/import/confluence/${id}`);
+  meetingNotes = (m: Meeting & { guests: string[] }) =>
+    this.request<{ id: string; title: string; created: boolean }>("/api/meetings", { method: "POST", body: JSON.stringify(m) });
   confluencePage = (pageId: string) => this.request<{ id: string }>(`/api/confluence/pages/${encodeURIComponent(pageId)}`);
 
   /** Download an export through fetch (it needs the key header), then save it. */
@@ -235,7 +237,11 @@ export type Doc = Omit<DocSummary, "preview"> & {
   space?: { id: string; key: string; name: string; personal: number | boolean; owner: string | null; home_id: string | null } | null;
   ancestors?: PageRef[];
   children?: PageRef[];
+  meeting?: Meeting | null;
 };
+
+/** The Calendar event a page holds the notes of (AMY-220). */
+export type Meeting = { event: string; occurrence: string; title: string; start: string; end: string; all_day: boolean; tz: string };
 
 export type Me = { username: string; role: string; service: boolean; owner: string | null; accounts: boolean; personal_space: string | null };
 

@@ -5,7 +5,9 @@ import asyncio
 import re
 from collections import defaultdict
 
-from app import convert, suggest
+from amy_common.files import FileError, sort_rows
+
+from app import convert, meeting, suggest
 from app.access import Access, AccessError, Visible, current
 from app.db import Database
 
@@ -371,8 +373,10 @@ class Documents:
         return self.db.purge(doc_id)
 
     def listing(self, q: str = "", trash: bool = False, space: str | None = None,
-                limit: int = 500) -> list[dict]:  # fmt: skip
-        """Documents you can see: recent first, or matching a search."""
+                limit: int = 500, sort: str | None = None,
+                direction: str | None = None) -> list[dict]:  # fmt: skip
+        """Documents you can see: recent first, or matching a search, or in the files API's
+        order with ``sort`` and ``direction``, the same as Home's Files page (AMY-212)."""
         vis = self.visible()
         sid = self.space(space, "guest")["id"] if space else None
         if q.strip() and not trash:
@@ -380,7 +384,8 @@ class Documents:
             rows = [{**{k: v for k, v in d.items() if k != "text"}, "preview": d["text"][:200]}
                     for d in found]  # fmt: skip
         else:
-            rows = self.db.list_documents(trash=trash, limit=100_000 if vis else limit)
+            wide = vis or sort
+            rows = self.db.list_documents(trash=trash, limit=100_000 if wide else limit)
         out = []
         for d in rows:
             if sid and d.get("space_id") != sid:
@@ -391,9 +396,23 @@ class Documents:
                 "owner", "editor"):  # fmt: skip
                 continue
             out.append(d)
-            if len(out) >= limit:
+            if len(out) >= limit and not sort:
                 break
-        return out
+        try:
+            return sort_rows(out, sort, direction)[:limit]
+        except FileError as exc:
+            raise DocsError(str(exc)) from None
+
+    def meeting_notes(self, m: dict, author: str | None = None) -> tuple[dict, bool]:
+        """The notes page of a Calendar meeting (AMY-220): the first one you can see, else a new
+        one in your default space, started with when and who. Returns it and whether it's new."""
+        for doc_id in self.db.meeting_pages(m["event"], m.get("occurrence") or ""):
+            doc = self.db.get(doc_id)
+            if doc and self.can_see(doc):
+                return doc, False
+        doc = self.create(meeting.title_of(m), meeting.page(m), author, "Meeting notes")
+        self.db.link_meeting(doc["id"], m)
+        return doc, True
 
     def find(self, ref: str) -> dict | None:
         """A document you can see, by id, or by title (exact, then a unique partial match)."""

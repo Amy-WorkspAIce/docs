@@ -40,7 +40,7 @@ def test_protocol(client, mcp):
                           "add_chart", "add_diagram", "add_image", "list_comments", "add_comment", "reply_comment",
                           "resolve_comment", "list_suggestions", "accept_suggestions",
                           "reject_suggestions", "list_spaces", "read_space", "create_space",
-                          "move_document"}  # fmt: skip
+                          "move_document", "meeting_notes"}  # fmt: skip
     assert tools["read_document"]["annotations"]["readOnlyHint"] is True
     assert tools["edit_document"]["annotations"]["destructiveHint"] is False
     assert tools["delete_document"]["annotations"]["destructiveHint"] is True
