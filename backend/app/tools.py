@@ -12,6 +12,7 @@ from collections.abc import Callable
 
 import httpx
 from amy_common import charts, diagrams
+from amy_common.fetch import FetchError, allow_hosts, safe_fetch
 from amy_common.images import MAX_BYTES, ImageError, Images
 from amy_common.mcp import McpTool, ToolFailed
 
@@ -306,19 +307,16 @@ def tools(docs: Documents, images: Images, http: Callable[[], httpx.AsyncClient]
         if bool(url) == bool(data64):
             raise ToolFailed("Give the image as a url or as base64 data (one of them).")
         if url:
-            if not url.lower().startswith(("http://", "https://")):
-                raise ToolFailed("The url must start with http:// or https://.")
             try:
-                async with http().stream("GET", url, timeout=20, follow_redirects=True) as resp:
-                    if resp.status_code >= 400:
-                        raise ToolFailed(f"Couldn't download it (HTTP {resp.status_code}).")
-                    data = b""
-                    async for chunk in resp.aiter_bytes():
-                        data += chunk
-                        if len(data) > MAX_BYTES:
-                            raise ToolFailed("That image is too big (15 MB at most).")
-            except httpx.HTTPError as exc:
-                raise ToolFailed(f"Couldn't download it ({exc.__class__.__name__}).") from exc
+                got = await safe_fetch(url, http=http(), allow=allow_hosts(), timeout=20,
+                                       max_bytes=MAX_BYTES, who="Docs")  # fmt: skip
+            except FetchError as exc:
+                if "more than" in str(exc):
+                    raise ToolFailed("That image is too big (15 MB at most).") from exc
+                raise ToolFailed(f"Couldn't download it: {exc}") from exc
+            if not got.ok:
+                raise ToolFailed(f"Couldn't download it (HTTP {got.status}).")
+            data = got.content
         else:
             try:
                 data = base64.b64decode(data64.split(",", 1)[-1], validate=True)
