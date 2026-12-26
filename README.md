@@ -31,6 +31,10 @@ and edits your documents. Every change, yours or Amy's, is kept in the document'
   only if its Docs grant names the key (`amy.py request --app docs:SBE:editor`); other keys are
   refused, naming the grant to add. A space someone makes later with that key is shared with the
   bot at its role.
+- **Making that space needs no admin right** (AMY-249): with an editor grant, "Change pages"
+  (`pages:write`) is enough to make a space the grant names, and only that one. Its sponsor then
+  owns it and the bot is its editor, so its settings and sharing still need `spaces:admin`. A
+  viewer grant can't make it, and the hub's note says what a grant still lacks.
 - **No scopes, no access** (AMY-129): a hub service account may only do what its scopes list. A
   grant from an Admin Dashboard too old to send scopes may do nothing (a 403 asks to update the
   Admin Dashboard), and a key given only a role gets least privilege: a viewer reads, an editor

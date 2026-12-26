@@ -8,12 +8,16 @@ from tests.conftest import AUTH
 from tests.test_accounts import hub, page, signin  # noqa: F401
 
 
-def hub_bot(c, key, spaces, sponsor="sam"):
-    r = c.put("/api/service-keys/hub/a1", headers=AUTH, json={
-        "name": "storybook", "key_hash": hashlib.sha256(key.encode()).hexdigest(),
-        "grants": {"spaces": spaces, "role": "editor", "scopes": SCOPES.ids()},
+def hub_bot(c, key, spaces, sponsor="sam", scopes=None, role="editor", name="storybook",
+            account="a1", notes=None):  # fmt: skip
+    r = c.put(f"/api/service-keys/hub/{account}", headers=AUTH, json={
+        "name": name, "key_hash": hashlib.sha256(key.encode()).hexdigest(),
+        "grants": {"spaces": spaces, "role": role,
+                   "scopes": SCOPES.ids() if scopes is None else scopes},
         "sponsor": sponsor})  # fmt: skip
     assert r.status_code == 200, r.text
+    if notes is not None:
+        notes.extend(r.json()["notes"])
     return {"Authorization": f"Bearer {key}"}
 
 
@@ -41,6 +45,35 @@ def test_a_space_a_person_makes_reaches_the_bots_granted_it(hub):  # noqa: F811
     bot = hub_bot(hub, "amy_" + "s" * 40, ["WEB"])
     hub.post("/api/spaces", headers=alex, json={"key": "WEB", "name": "Website"})
     assert page(hub, bot, "Plan", space="WEB")["title"] == "Plan"
+
+
+def test_a_bot_makes_the_one_space_its_grant_names_without_admin_amy_249(hub):  # noqa: F811
+    signin(hub, "alex", "admin")
+    sam = signin(hub, "sam")
+    notes: list[str] = []
+    bot = hub_bot(hub, "amy_" + "g" * 40, ["GGN"], scopes=["pages:read", "pages:write"],
+                  name="ggnext", notes=notes)  # fmt: skip
+    assert notes == ["No space GGN in Docs yet: ggnext may make it, and only it"]
+    r = hub.post("/api/spaces", headers=bot, json={"key": "OTHER", "name": "Other"})
+    assert r.status_code == 403 and "doesn't name" in r.json()["detail"]
+    r = hub.post("/api/spaces", headers=bot, json={"key": "GGN", "name": "GGNext"})
+    assert r.status_code == 201, r.text
+    assert "GGN" in [s["key"] for s in hub.get("/api/spaces", headers=sam).json()]
+    assert page(hub, bot, "Plan", space="GGN")["title"] == "Plan"
+    r = hub.patch("/api/spaces/GGN", headers=bot, json={"name": "Mine"})
+    assert r.status_code == 403 and "spaces:admin" in r.json()["detail"]
+    r = hub.post("/api/spaces", headers=bot, json={"key": "GGN", "name": "Again"})
+    assert r.status_code == 400
+
+
+def test_a_viewer_grant_says_it_cant_make_the_space_amy_249(hub):  # noqa: F811
+    signin(hub, "alex", "admin")
+    notes: list[str] = []
+    bot = hub_bot(hub, "amy_" + "v" * 40, ["GGN"], scopes=["pages:read", "pages:write"],
+                  role="viewer", name="watcher", notes=notes)  # fmt: skip
+    assert "as viewer, watcher can't make it" in notes[0]
+    r = hub.post("/api/spaces", headers=bot, json={"key": "GGN", "name": "GGNext"})
+    assert r.status_code == 403 and "viewer on GGN" in r.json()["detail"]
 
 
 def test_update_a_page_from_markdown_amy_184(client):

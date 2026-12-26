@@ -206,7 +206,8 @@ def _key_info(request: Request, row: dict) -> dict:
                    "scopes": ident.scopes_of(row["id"])}  # fmt: skip
 
 
-def _grant(request: Request, name: str, keys: list[str], role: str, check: bool = True) -> list:
+def _grant(request: Request, name: str, keys: list[str], role: str, check: bool = True,
+           scopes: list[str] | None = None) -> list:  # fmt: skip
     """Give a bot these spaces (replacing what it had); returns notes for what's missing."""
     docs, access, ident = _docs(request), _access(request), request.app.state.identity
     wanted, notes = [], []
@@ -215,7 +216,10 @@ def _grant(request: Request, name: str, keys: list[str], role: str, check: bool 
         if sp is None:
             if check:
                 raise HTTPException(404, f'No space "{k}".')
-            notes.append(f"No space {k} in Docs yet: {name} may create it")
+            write = None if "spaces:admin" in (scopes or []) else "pages:write"
+            can = role if write else "editor"
+            notes.append(ident.missing_note(name, str(k).strip().upper(), "space", can, scopes,
+                                            write))  # fmt: skip
             continue
         if check and access.space_role(sp) != "owner":
             raise HTTPException(403, f"Only the owner of {sp['key']} can give a bot access to it.")
@@ -306,7 +310,8 @@ async def put_hub_account(request: Request, hub_id: str, body: HubAccount) -> di
         row["name"], None if spaces is None else list(spaces), role, body.sponsor
     )
     if spaces is not None:
-        notes += _grant(request, row["name"], list(spaces), role, check=False)
+        scopes = list(body.grants.get("scopes") or []) if "scopes" in body.grants else []
+        notes += _grant(request, row["name"], list(spaces), role, check=False, scopes=scopes)
     return {"name": row["name"], "notes": notes}
 
 

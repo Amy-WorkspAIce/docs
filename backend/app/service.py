@@ -12,6 +12,7 @@ from app.access import Access, AccessError, Visible, current
 from app.db import Database
 
 KEY = re.compile(r"^[A-Z][A-Z0-9]{1,9}$")
+MANAGE_SCOPE = "spaces:admin"
 
 ALL = "*"
 
@@ -183,10 +184,12 @@ class Documents:
         if self.db.space(key):
             raise DocsError(f"There is already a space with the key {key}.")
         if self.access is not None:
-            self.access.id.bot_may_create(actor, key, "space")
+            self.access.id.bot_may_create(actor, key, "space", admin=MANAGE_SCOPE)
         owner = None
         if self.access is not None:
             owner = self.access.id.owner() if actor.service else actor.username
+            if actor.bot and MANAGE_SCOPE not in (actor.scopes or ()):
+                owner = self.access.id.sponsor_of(actor.username)
         s = self.db.insert_space(key, (name or "").strip()[:120] or key,
                                  (description or "")[:5000], owner)  # fmt: skip
         shared = None

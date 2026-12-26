@@ -196,7 +196,7 @@ def test_service_keys_and_hub_accounts(hub, mcp):
         "grants": {"spaces": ["ENG", "NOPE"], "role": "editor",
                    "scopes": SCOPES.for_role("editor")}})  # fmt: skip
     assert r.status_code == 200 and r.json()["notes"] == [
-        "No space NOPE in Docs yet: claude may create it"
+        "No space NOPE in Docs yet: claude may make it, and only it"
     ]
     claude = {"Authorization": f"Bearer {key}"}
     made = hub.post("/api/documents", headers=claude, json={"title": "By Claude", "space": "ENG"})

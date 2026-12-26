@@ -1,7 +1,9 @@
 """What Docs' service accounts may be given (AMY-116): every API route and MCP tool belongs
 to a scope. A scope says *what* a bot may do; the spaces it was given say *where*."""
 
-from amy_common.scopes import ANY, NEVER, PUBLIC, TOOLS, Scope, ScopeMap
+from amy_common.scopes import ANY, NEVER, PUBLIC, TOOLS, Scope, ScopeMap, granted
+
+MAKE_GRANTED = granted("spaces:admin", "pages:write")
 
 SCOPES = ScopeMap(
     [
@@ -16,8 +18,8 @@ SCOPES = ScopeMap(
         Scope(
             "spaces:admin",
             "Manage spaces",
-            "Create spaces, change their settings, share "
-            "them and pages, import (also from Confluence)",
+            "Create any space, change their settings, share them and pages, import (also "
+            "from Confluence); making a space the grant names needs only Change pages",
         ),  # fmt: skip
         Scope("ai:use", "Use writing help", "Write and rewrite with AI"),
     ],
@@ -45,6 +47,7 @@ SCOPES = ScopeMap(
         ("GET /api/spaces*", "pages:read"),
         ("GET /api/files", "pages:read"),
         ("* /api/files/*", "pages:write"),
+        ("POST /api/spaces", MAKE_GRANTED),
         ("* /api/spaces*", "spaces:admin"),
         ("* /api/import*", "spaces:admin"),
         ("GET /api/confluence/*", "pages:read"),
@@ -68,7 +71,7 @@ SCOPES = ScopeMap(
         ("resolve_comment", "comments:write"),
         ("accept_suggestions", "comments:write"),
         ("reject_suggestions", "comments:write"),
-        ("create_space", "spaces:admin"),
+        ("create_space", MAKE_GRANTED),
         ("list_*", "pages:read"),
         ("read_*", "pages:read"),
         ("*", "pages:write"),
