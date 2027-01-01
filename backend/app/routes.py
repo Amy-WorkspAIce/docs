@@ -21,7 +21,7 @@ from fastapi import (
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
-from app import __version__, convert, files, suggest, writer
+from app import __version__, batch, convert, files, suggest, writer
 from app.access import Access, AccessError, Actor
 from app.confluence_import import MAX_ZIP_BYTES, ConfluenceError
 from app.db import Conflict
@@ -439,6 +439,23 @@ async def create_document(request: Request, body: NewDocument) -> dict:
     docs = _docs(request)
     doc = _run(docs.create, body.title, html, space=body.space, parent=body.parent)
     return _full({**doc, **docs.place_of(doc), "role": docs.get(doc["id"])["role"]})
+
+
+class PageBatch(BaseModel):
+    pages: list = Field(max_length=batch.MAX_BATCH)
+    space: str | None = Field(default=None, max_length=40)
+    dry_run: bool = False
+
+
+@router.post("/documents/batch")
+async def batch_documents(request: Request, body: PageBatch) -> JSONResponse:
+    """Many new pages in one call (AMY-251): a page tree with ``ref`` and ``parent``, in one
+    space. Every problem is reported at once; nothing is saved unless all are fine (422
+    otherwise), and ``dry_run`` only checks. 201 when saved."""
+    out = _run(batch.create_many, _docs(request), body.pages, body.space, body.dry_run,
+               MAX_HTML)  # fmt: skip
+    status = 422 if not out["ok"] else 201 if out["saved"] else 200
+    return JSONResponse(out, status_code=status)
 
 
 def _get(request: Request, doc_id: str, need: str = "viewer", deleted: bool = False) -> dict:

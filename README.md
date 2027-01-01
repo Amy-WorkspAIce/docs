@@ -45,6 +45,14 @@ and edits your documents. Every change, yours or Amy's, is kept in the document'
 - **Update from Markdown** (AMY-184): `PUT`/`PATCH /api/documents/{id}` take `markdown` as well
   as `html` (converted the same way as on create; not both), and `GET /api/documents/{id}?format=markdown`
   adds the page as `markdown`, so a script can keep pages in step with Markdown files.
+- **Many pages in one call** (AMY-251): `POST /api/documents/batch` `{space?, pages, dry_run?}` makes
+  a page tree at once, up to 500 pages: each page has a `title`, `markdown` or `html`, and
+  optionally a `ref` of your own and a `parent` (another page's `ref` in the call, or an existing
+  page's id). All go into one space (`space`, else the existing parents' space, else your own).
+  Every problem is listed at once with the page it's about, and nothing is saved unless all are
+  fine (422); `dry_run` only checks (200). Saved in one transaction (201), pages after any
+  already under the same parent; open pages hear about each. Amy's `create_document` takes
+  `pages` the same way.
 
 ## Features (v0.8)
 
@@ -172,6 +180,7 @@ bot: the spaces it's scoped to). Spaces are named by key or id.
 | GET | `/api/scopes` | Everything a service account can be given. |
 | GET | `/api/service-accounts/me` | Who this key is, its `scopes` (null: not limited) and spaces. |
 | GET/POST | `/api/documents` | List (`?q=` searches, `?space=`, `?trash=true`) or create (`{title, html?, markdown?, space?, parent?}`). |
+| POST | `/api/documents/batch` | Many new pages at once, all or nothing (`{space?, pages: [{title, markdown? or html?, ref?, parent?}], dry_run?}`): 201 saved, 200 dry run, 422 with every problem. |
 | POST | `/api/documents/{id}/move` | `{space?, parent?, index?}`: move it (and the pages under it). |
 | GET/PUT/DELETE | `/api/documents/{id}` | Read (with `role`, `space`, `ancestors`, `children`); save `{title?, html? or markdown?, base_version?, as_suggestion?}` (409 with the current document if it changed since `base_version`; `as_suggestion` writes the change as one suggestion, credited to you or the bot, and returns its id as `suggestion`); move to trash with the pages under it (`?forever=true` from the trash: the space's owner). |
 | POST | `/api/documents/{id}/restore` | Take it out of the trash. |

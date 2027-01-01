@@ -13,6 +13,9 @@ with view restrictions are listed in the summary, so they can be moved to a priv
 watchers, and macros with no equivalent (they become a note saying what was there).
 
 The API token is only held in memory while the import runs; it is never stored.
+Every request, attachment redirects included, goes through the shared safe fetch rules
+(``SafeTransport``, ``AMY_FETCH_ALLOW_HOSTS`` for a Confluence inside the network), so a
+Confluence address can't be made to reach the server's own network.
 """
 
 import asyncio
@@ -26,6 +29,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
 import httpx
+from amy_common.fetch import FetchError, SafeTransport, allow_hosts
 from amy_common.images import ImageError
 from bs4 import BeautifulSoup
 
@@ -127,7 +131,9 @@ class ConfluenceCloud:
         if not email or not token:
             raise ConfluenceError("Give the email you sign in to Confluence with and an API token.")
         self.client = httpx.AsyncClient(
-            base_url=self.site, auth=(email, token), timeout=60, transport=transport,
+            base_url=self.site, auth=(email, token), timeout=60,
+            transport=transport if isinstance(transport, SafeTransport)
+            else SafeTransport(allow_hosts(), who="Docs", transport=transport),
             headers={"Accept": "application/json", "User-Agent": "Amy-Docs"},
         )  # fmt: skip
         self.names: dict[str, str] = {}
@@ -143,6 +149,8 @@ class ConfluenceCloud:
         for attempt in range(6):
             try:
                 r = await self.client.get(path, params=params)
+            except FetchError as exc:
+                raise ConfluenceError(str(exc)) from None
             except httpx.HTTPError as exc:
                 if attempt == 5:
                     raise ConfluenceError(f"Couldn't reach {self.site}: {exc}") from None
@@ -300,7 +308,7 @@ class ConfluenceCloud:
                     if len(data) > limit:
                         return None
                 return bytes(data)
-        except httpx.HTTPError:
+        except (httpx.HTTPError, FetchError):
             return None
 
 

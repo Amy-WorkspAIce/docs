@@ -16,7 +16,7 @@ from amy_common.fetch import FetchError, allow_hosts, safe_fetch
 from amy_common.images import MAX_BYTES, ImageError, Images
 from amy_common.mcp import McpTool, ToolFailed
 
-from app import convert, suggest
+from app import batch, convert, suggest
 from app.access import AccessError
 from app.db import Conflict
 from app.meeting import Meeting
@@ -189,6 +189,10 @@ def tools(docs: Documents, images: Images, http: Callable[[], httpx.AsyncClient]
         return "\n".join(head) + "\n\n" + (body or "(empty)")
 
     async def create_document(args: dict) -> str:
+        if args.get("pages") is not None:
+            return create_pages(args)
+        if not str(args.get("title") or "").strip():
+            raise ToolFailed("Give the page a title, or give pages: a list of pages.")
         title = str(args.get("title") or "").strip()
         html = convert.to_html(str(args.get("content") or ""))
         parent = page_ref(args)
@@ -196,6 +200,41 @@ def tools(docs: Documents, images: Images, http: Callable[[], httpx.AsyncClient]
         doc = docs.create(title, html, who(), "Created", space=space, parent=parent)
         sp = docs.db.space(doc["space_id"])
         return f'Created "{doc["title"]}" (id {doc["id"]}) in {sp["key"] if sp else "?"}.'
+
+    def create_pages(args: dict) -> str:
+        pages = args.get("pages")
+        if not isinstance(pages, list) or not pages:
+            raise ToolFailed("Give pages as a list of {title, content, ref, parent}.")
+        refs = {str(p.get("ref") or "").strip() for p in pages if isinstance(p, dict)}
+        items = []
+        for p in pages:
+            if not isinstance(p, dict):
+                items.append(p)
+                continue
+            item = {k: p[k] for k in ("ref", "title") if k in p}
+            if "content" in p:
+                item["markdown"] = str(p.get("content") or "")
+            parent = str(p.get("parent") or "").strip()
+            if parent:
+                found = None if parent in refs else docs.find(parent)
+                item["parent"] = found["id"] if found else parent
+            items.append(item)
+        space = str(args.get("space") or "") or None
+        try:
+            out = batch.create_many(docs, items, space, bool(args.get("dry_run")),
+                                    author=who())  # fmt: skip
+        except DocsError as exc:
+            raise ToolFailed(str(exc)) from exc
+        if not out["ok"]:
+            lines = [f"- item {x['index'] + 1}: {x['error']}" if x["index"] is not None
+                     else f"- {x['error']}" for x in out["problems"]]  # fmt: skip
+            raise ToolFailed("Nothing was saved. Fix these and try again:\n" + "\n".join(lines))
+        key = out["space"]["key"]
+        if out["dry_run"]:
+            return f"All {len(out['pages'])} pages are fine; nothing saved yet (dry run) in {key}."
+        made = ", ".join(f'"{p["title"]}" ({p["id"]})' for p in out["pages"][:20])
+        more = f" and {len(out['pages']) - 20} more" if len(out["pages"]) > 20 else ""
+        return f"Created {len(out['pages'])} pages in {key}: {made}{more}."
 
     async def meeting_notes(args: dict) -> str:
         try:
@@ -542,10 +581,33 @@ def tools(docs: Documents, images: Images, http: Callable[[], httpx.AsyncClient]
         McpTool(
             "create_document",
             "Create a document",
-            "Create a new document from Markdown.",
+            "Create a new document from Markdown. To set up many pages at once (a page "
+            "tree), give pages instead: all are checked first, and none is saved unless all "
+            "are fine.",
             create_document,
             {
                 "title": {"type": "string"},
+                "pages": {
+                    "type": "array",
+                    "description": "Many pages in one go, instead of title and content. Each "
+                    "has a title, content (Markdown), and optionally a ref of your own and a "
+                    "parent: another page's ref in this list, or an existing page (id or "
+                    "title). All go into one space.",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "title": {"type": "string"},
+                            "content": {"type": "string"},
+                            "ref": {"type": "string"},
+                            "parent": {"type": "string"},
+                        },
+                        "required": ["title"],
+                    },
+                },
+                "dry_run": {
+                    "type": "boolean",
+                    "description": "With pages: only check them, save nothing",
+                },
                 "content": MARKDOWN,
                 "space": {
                     "type": "string",
@@ -553,7 +615,7 @@ def tools(docs: Documents, images: Images, http: Callable[[], httpx.AsyncClient]
                 },
                 "parent": {"type": "string", "description": "A page to put it under (id or title)"},
             },
-            ["title"],
+            [],
         ),
         McpTool(
             "meeting_notes",

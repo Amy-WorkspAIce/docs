@@ -261,6 +261,46 @@ class Database:
             self._add_revision(db, doc, author, note, now)
         return doc
 
+    def create_many(self, rows: list[dict], space_id: str, author: str,
+                    note: str = "") -> dict[int, dict]:  # fmt: skip
+        """New pages in one transaction, all or none (AMY-251). Each row has ``slot``,
+        ``title``, ``html``, ``text`` and ``parent_slot`` (a row before it) or ``parent_id``
+        (an existing page); rows come parents first. Pages go after those already under the
+        same parent, in the order given. Returns the new pages by slot."""
+        now = time.time()
+        made: dict[int, dict] = {}
+        ends: dict[str | None, float] = {}
+        with self.connect() as db:
+            for row in rows:
+                if row["parent_slot"] is not None:
+                    parent_id = made[row["parent_slot"]]["id"]
+                else:
+                    parent_id = row["parent_id"] or None
+                if parent_id not in ends:
+                    top = db.execute(
+                        "SELECT max(position) FROM documents WHERE space_id IS ? AND "
+                        "parent_id IS ? AND deleted_at IS NULL",
+                        (space_id, parent_id),
+                    ).fetchone()
+                    ends[parent_id] = top[0] or 0
+                ends[parent_id] += 1
+                doc = {"id": new_id(), "title": row["title"], "html": row["html"],
+                       "text": row["text"], "version": 1, "created_at": now, "updated_at": now,
+                       "updated_by": author, "deleted_at": None, "space_id": space_id,
+                       "parent_id": parent_id, "position": ends[parent_id],
+                       "created_by": author}  # fmt: skip
+                db.execute(
+                    "INSERT INTO documents (id, title, html, text, version, created_at, "
+                    "updated_at, updated_by, deleted_at, space_id, parent_id, position, "
+                    "created_by) VALUES (:id, :title, :html, :text, :version, :created_at, "
+                    ":updated_at, :updated_by, :deleted_at, :space_id, :parent_id, :position, "
+                    ":created_by)",
+                    doc,
+                )
+                self._add_revision(db, doc, author, note, now)
+                made[row["slot"]] = doc
+        return made
+
     def save(
         self,
         doc_id: str,

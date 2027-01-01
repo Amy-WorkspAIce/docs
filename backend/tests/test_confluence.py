@@ -7,6 +7,7 @@ import zipfile
 
 import httpx
 import pytest
+from amy_common.fetch import SafeTransport
 from PIL import Image
 
 from app.confluence_import import ConfluenceError, clean_site, page_id_in
@@ -104,9 +105,9 @@ def _fake_confluence(seen: list):
     def handler(req: httpx.Request) -> httpx.Response:
         seen.append(req)
         path, q = req.url.path, dict(req.url.params)
-        if req.url.host == "api.media.atlassian.com":
+        if req.headers["host"] == "api.media.atlassian.com":
             return httpx.Response(200, content=png)
-        if req.url.host != "team.atlassian.net":
+        if req.headers["host"] != "team.atlassian.net":
             return httpx.Response(404)
         if path == "/wiki/api/v2/spaces" and "keys" not in q:
             return httpx.Response(200, json={"results": [
@@ -162,7 +163,11 @@ def _fake_confluence(seen: list):
             return httpx.Response(200, json={"results": []})
         return httpx.Response(404)
 
-    return httpx.MockTransport(handler)
+    return SafeTransport(resolver=_public, transport=httpx.MockTransport(handler))
+
+
+async def _public(host: str, port: int) -> list[str]:
+    return ["104.192.141.1"]
 
 
 def test_cloud_import(client):
@@ -219,7 +224,7 @@ def test_cloud_import(client):
     r = client.get(pdf)
     assert r.content == b"%PDF" and r.headers["content-disposition"].startswith("attachment")
     assert r.headers["content-security-policy"] == "sandbox"
-    media = [q for q in seen if q.url.host == "api.media.atlassian.com"]
+    media = [q for q in seen if q.headers["host"] == "api.media.atlassian.com"]
     assert media and "authorization" not in media[0].headers
 
     r = client.get("/api/confluence/pages/101", headers=AUTH)
@@ -304,3 +309,27 @@ def test_not_a_confluence_export(client):
     assert r.status_code == 400 and "zip" in r.json()["detail"]
     r = client.post("/api/import/confluence", headers=AUTH, json={"spaces": []})
     assert r.status_code == 400
+
+
+def test_cloud_import_never_reaches_a_rebound_address(client):
+    seen: list = []
+    answers = iter([["104.192.141.1"]] + [["192.168.50.132"]] * 20)
+
+    async def rebinding(host: str, port: int) -> list[str]:
+        return next(answers)
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        seen.append(req.url.host)
+        return httpx.Response(200, json={"results": [], "_links": {}})
+
+    transport = SafeTransport(resolver=rebinding, transport=httpx.MockTransport(handler))
+    imp = client.app.state.confluence
+    cloud = {"site": "team.atlassian.net", "email": "a@b.c", "token": "tok"}
+
+    async def preview():
+        return await imp.preview_cloud(cloud["site"], cloud["email"], cloud["token"], transport)
+
+    assert client.portal.call(preview)["spaces"] == []
+    with pytest.raises(ConfluenceError, match="inside your network"):
+        client.portal.call(preview)
+    assert "192.168.50.132" not in seen
