@@ -1,0 +1,7 @@
+{
+  "answers": [
+    { "match": "Summari[sz]e", "reply": "The site launches in March after a ten-customer beta." },
+    { "match": "Improve", "reply": "Our redesigned site opens in March, following a beta with ten customers." }
+  ],
+  "default": "This is a reply from the test AI."
+}
