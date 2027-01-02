@@ -20,7 +20,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from app import __version__, export, routes, search_api, tools
+from app import __version__, export, routes, search_api, tools, trash_api
 from app.access import Access
 from app.attachments import Attachments
 from app.collab import Collab
@@ -93,6 +93,7 @@ def create_app(settings: Settings | None = None, http: httpx.AsyncClient | None 
     app.include_router(app.state.inbox.notices.router(require_api_key, app.state.inbox.whoami))
     directory = DirectoryPeople(settings.directory_url, settings.directory_key)
     app.include_router(directory.router(require_api_key, identity=app.state.identity))
+    app.include_router(trash_api.router)
     app.include_router(routes.router)
     app.include_router(files_router(DocsFiles(app.state.docs), require_api_key))
     app.include_router(search_api.search(app.state.docs, require_api_key))

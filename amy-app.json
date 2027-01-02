@@ -11,6 +11,7 @@
   "key_env": "AMY_API_KEY",
   "identity_env": "AMY_HUB_SECRET",
   "mcp": "/mcp",
+  "trash": "/api/suite/trash",
   "files": "/api/files",
   "search": "/api/search",
   "create": {"path": "/api/create", "kinds": [{"kind": "page", "label": "Page", "icon": "doc"}]},

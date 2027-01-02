@@ -47,6 +47,8 @@ SCOPES = ScopeMap(
         ("GET /api/shares/*", "pages:read"),
         ("* /api/shares/*", "spaces:admin"),
         ("GET /api/spaces*", "pages:read"),
+        ("GET /api/suite/trash", "pages:read"),
+        ("* /api/suite/trash/*", "pages:write"),
         ("GET /api/files", "pages:read"),
         ("GET /api/search", "pages:read"),
         ("GET /api/create", "pages:read"),
