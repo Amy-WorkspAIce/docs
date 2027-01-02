@@ -114,9 +114,15 @@ def clean_site(site: str) -> str:
         raise ConfluenceError("Give your Confluence site, like https://yourname.atlassian.net.")
     if "://" not in site:
         site = "https://" + site
-    parts = urlsplit(site)
+    try:
+        parts = urlsplit(site)
+        port = parts.port
+    except ValueError:
+        raise ConfluenceError(
+            "That isn't a Confluence site's address. Give it like https://yourname.atlassian.net."
+        ) from None
     host = (parts.hostname or "").lower()
-    if parts.scheme != "https" or not host.endswith(".atlassian.net") or parts.port:
+    if parts.scheme != "https" or not host.endswith(".atlassian.net") or port:
         raise ConfluenceError(
             "Only Confluence Cloud sites (https://<name>.atlassian.net) can be read over the "
             "API. For Confluence Server or Data Center, use a space's HTML export."

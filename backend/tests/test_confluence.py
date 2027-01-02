@@ -71,6 +71,7 @@ def test_only_atlassian_cloud_sites_get_the_token():
         "http://team.atlassian.net",
         "https://evil.example",
         "https://x.atlassian.net:8443",
+        "https://x.atlassian.net:443.",
     ):
         with pytest.raises(ConfluenceError):
             clean_site(bad)
