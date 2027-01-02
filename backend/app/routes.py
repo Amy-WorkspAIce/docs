@@ -471,6 +471,9 @@ async def get_document(
     ``format=markdown`` adds its text as ``markdown`` (the same Markdown PUT/PATCH accept)."""
     docs = _docs(request)
     doc = _get(request, doc_id)
+    actor = _actor(request)
+    if not actor.service and not actor.bot:
+        request.app.state.inbox.opened(doc_id, actor.username)
     out = _full({**doc, **docs.place_of(doc), "meeting": docs.db.meeting(doc_id)})
     if format == "markdown":
         out["markdown"] = convert.to_markdown(suggest.accepted(doc["html"]))
@@ -804,11 +807,12 @@ async def list_comments(request: Request, doc_id: str) -> list[dict]:
 @router.post("/documents/{doc_id}/comments", status_code=201)
 async def add_comment(request: Request, doc_id: str, body: NewComment) -> dict:
     docs = _docs(request)
-    _get(request, doc_id)
+    doc = _get(request, doc_id)
     if body.thread and not any(c["id"] == body.thread for c in docs.db.comments(doc_id)):
         raise HTTPException(404, "No such comment thread")
     c = docs.db.add_comment(doc_id, _by(request), body.body.strip(), body.thread, body.quote)
     docs.events.publish(doc_id, {"type": "comments", "by": _by(request)})
+    await docs.commented(doc, c)
     return c
 
 
@@ -818,6 +822,8 @@ async def resolve_thread(request: Request, doc_id: str, thread: str, body: Threa
     _own_or_edit(request, doc_id, thread)
     if not docs.db.resolve_thread(doc_id, thread, body.resolved):
         raise HTTPException(404, "No such comment thread")
+    if body.resolved:
+        docs.settled(doc_id, thread)
     docs.events.publish(doc_id, {"type": "comments", "by": _by(request)})
     return {"id": thread, "resolved": body.resolved}
 
@@ -830,6 +836,7 @@ async def delete_comment(request: Request, doc_id: str, comment_id: str) -> Resp
     _own_or_edit(request, doc_id, comment_id)
     if not docs.db.delete_comment(doc_id, comment_id):
         raise HTTPException(404, "No such comment")
+    request.app.state.inbox.comment_gone(doc_id, comment_id)
     docs.events.publish(doc_id, {"type": "comments", "by": _by(request)})
     return Response(status_code=204)
 

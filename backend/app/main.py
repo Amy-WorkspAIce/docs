@@ -12,6 +12,7 @@ from amy_common.files import files_router
 from amy_common.identity import Identity
 from amy_common.images import Images
 from amy_common.mcp import McpServer
+from amy_common.notify import Courier
 from amy_common.people import account_events
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.gzip import GZipMiddleware
@@ -26,6 +27,7 @@ from app.config import Settings, get_settings
 from app.confluence_import import Importer
 from app.db import Database
 from app.file_api import DocsFiles
+from app.inbox import DocsInbox
 from app.scopes import SCOPES
 from app.security import load_or_create_api_key, require_api_key
 from app.service import Documents, Events
@@ -63,6 +65,10 @@ def create_app(settings: Settings | None = None, http: httpx.AsyncClient | None 
     app.state.confluence = Importer(app.state.docs, app.state.images, app.state.attachments,
                                     app.state.identity, settings.data_dir / "imports")  # fmt: skip
     app.state.collab = Collab(app.state.docs, app.state.api_key, app.state.identity)
+    app.state.inbox = DocsInbox(settings.data_dir, app.state.identity, app.state.access,
+                                Courier.from_env(app.state.identity))  # fmt: skip
+    app.state.docs.inbox = app.state.inbox
+    app.state.docs.text_watchers.append(app.state.inbox.watch)
     app.state.mcp = McpServer(
         "Docs",
         __version__,
@@ -76,6 +82,7 @@ def create_app(settings: Settings | None = None, http: httpx.AsyncClient | None 
     app.include_router(backup_router(settings.data_dir, "docs", __version__, exporter=exporter))
     app.include_router(routes.public)
     app.include_router(account_events(app.state.identity))
+    app.include_router(app.state.inbox.notices.router(require_api_key, app.state.inbox.whoami))
     directory = DirectoryPeople(settings.directory_url, settings.directory_key)
     app.include_router(directory.router(require_api_key, identity=app.state.identity))
     app.include_router(routes.router)

@@ -409,8 +409,9 @@ def tools(docs: Documents, images: Images, http: Callable[[], httpx.AsyncClient]
         except suggest.QuoteNotFound as exc:
             raise ToolFailed(str(exc)) from exc
         docs.need(doc, "editor")
-        docs.db.add_comment(doc["id"], who(), body, None, quote, cid=thread)
+        made = docs.db.add_comment(doc["id"], who(), body, None, quote, cid=thread)
         change(doc, html, f'Commented on "{quote[:60]}".')
+        await docs.commented(doc, made)
         docs.events.publish(doc["id"], {"type": "comments", "by": who()})
         return f'Added comment thread {thread} on "{quote[:80]}".'
 
@@ -420,8 +421,9 @@ def tools(docs: Documents, images: Images, http: Callable[[], httpx.AsyncClient]
         body = str(args.get("text") or "").strip()
         if not body:
             raise ToolFailed("Write the reply's text.")
-        docs.db.add_comment(doc["id"], who(), body, root["id"])
+        made = docs.db.add_comment(doc["id"], who(), body, root["id"])
         docs.events.publish(doc["id"], {"type": "comments", "by": who()})
+        await docs.commented(doc, made)
         return f"Replied in thread {root['id']}."
 
     async def resolve_comment(args: dict) -> str:
@@ -430,6 +432,8 @@ def tools(docs: Documents, images: Images, http: Callable[[], httpx.AsyncClient]
         resolved = args.get("resolved", True) is not False
         docs.need(doc, "editor")
         docs.db.resolve_thread(doc["id"], root["id"], resolved)
+        if resolved:
+            docs.settled(doc["id"], root["id"])
         docs.events.publish(doc["id"], {"type": "comments", "by": who()})
         return f"{'Resolved' if resolved else 'Reopened'} thread {root['id']}."
 

@@ -56,6 +56,7 @@ SCOPES = ScopeMap(
         ("GET /api/documents/*/suggestions", "comments:read"),
         ("* /api/documents/*/comments*", "comments:write"),
         ("* /api/documents/*/suggestions*", "comments:write"),
+        ("* /api/inbox*", NEVER),
         ("GET /api/documents*", "pages:read"),
         ("* /api/documents*", "pages:write"),
         ("POST /api/images", "pages:write"),

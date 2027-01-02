@@ -79,5 +79,6 @@
     "key": "spaces",
     "label": "Spaces",
     "create_scope": "pages:write"
-  }
+  },
+  "notifications": "/api/inbox"
 }

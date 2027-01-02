@@ -50,6 +50,8 @@ class Documents:
         self.events = events
         self.access = access
         self.listeners: list = []
+        self.text_watchers: list = []
+        self.inbox = None
 
     def _changed(self, doc: dict, kind: str = "changed", client: str | None = None,
                  before: dict | None = None) -> None:  # fmt: skip
@@ -63,6 +65,17 @@ class Documents:
 
     def by(self) -> str:
         return self.access.by() if self.access else "you"
+
+    async def commented(self, doc: dict, comment: dict) -> None:
+        """Tell the people a new comment concerns, through the suite's inbox (AMY-281)."""
+        if self.inbox is None:
+            return
+        thread = [c for c in self.db.comments(doc["id"]) if c["thread"] == comment["thread"]]
+        await self.inbox.comment_added(doc, comment, thread)
+
+    def settled(self, doc_id: str, thread: str) -> None:
+        if self.inbox is not None:
+            self.inbox.thread_settled(doc_id, thread)
 
     def suggester(self) -> str:
         """Who a suggestion is credited to: Amy for the API key (chat), else the person or bot
@@ -308,9 +321,12 @@ class Documents:
             fields["title"] = fields["title"].strip() or "Untitled"
         fields.setdefault("author", self.by())
         outside = fields.get("html") is not None and client is None and self.listeners
-        before = self.db.get(doc_id) if outside else None
+        watch = fields.get("html") is not None and self.text_watchers
+        before = self.db.get(doc_id) if outside or watch else None
         doc = self.db.save(doc_id, **fields)
-        self._changed(doc, client=client, before=before)
+        self._changed(doc, client=client, before=before if outside else None)
+        for watcher in self.text_watchers if watch else []:
+            watcher(doc, (before or {}).get("text", ""), fields["author"])
         return doc
 
     def move(self, doc_id: str, space: str | None = None, parent: str | None = None,

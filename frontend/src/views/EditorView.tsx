@@ -495,6 +495,14 @@ function DocEditor({ api, id, onError, go, onSpace, session, onReconnect }: Prop
   useEffect(loadComments, [loadComments]);
 
   useEffect(() => {
+    const asked = new URLSearchParams(location.search).get("comment");
+    if (!asked || !threads.some((t) => t.id === asked)) return;
+    setActiveThread(asked);
+    setPanel("comments");
+    history.replaceState(history.state, "", location.pathname);
+  }, [threads]);
+
+  useEffect(() => {
     api
       .aiModels()
       .then((r) => setAiReady(r.configured && r.models.length > 0))
