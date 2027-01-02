@@ -189,6 +189,7 @@ class FakeAI:
             return httpx.Response(200, json={"data": [
                 {"id": "ollama/qwen3:8b", "capability": "chat"},
                 {"id": "ollama/nomic-embed-text", "capability": "chat"},
+                {"id": "ollama/other", "capability": "chat"},
                 {"id": "image/sdxl", "capability": "image"},
             ]})  # fmt: skip
         if request.url.path == "/v1/chat/completions":
@@ -224,8 +225,10 @@ def test_writing_help(ai_client, ai):
     c = ai_client
     assert c.get("/api/ai/models", headers=AUTH).json() == {
         "configured": True,
-        "models": ["ollama/qwen3:8b"],
+        "models": ["ollama/qwen3:8b", "ollama/other"],
         "error": None,
+        "suite_default": None,
+        "missing": None,
     }
     assert c.get("/api/settings", headers=AUTH).json() == {"ai": True, "ai_model": ""}
 

@@ -158,7 +158,7 @@ export class Api {
 
   settings = () => this.request<DocsSettings>("/api/settings");
   saveSettings = (patch: Partial<DocsSettings>) => this.request<DocsSettings>("/api/settings", { method: "PUT", body: JSON.stringify(patch) });
-  aiModels = () => this.request<{ configured: boolean; models: string[]; error: string | null }>("/api/ai/models");
+  aiModels = () => this.request<AiModels>("/api/ai/models");
   toHtml = (markdown: string) =>
     this.request<{ html: string }>("/api/convert/html", { method: "POST", body: JSON.stringify({ markdown }) }).then((r) => r.html);
 
@@ -368,3 +368,22 @@ export type ConfluenceJob = {
   kept_names: string[];
   error: string;
 };
+
+/** The suite's model for a job, chosen once in the AI Platform (AMY-269); null from an older one. */
+export type SuiteDefault = { purpose: string; label: string; model: string | null; name: string | null } | null;
+
+export type AiModels = {
+  configured: boolean;
+  models: string[];
+  error: string | null;
+  suite_default?: SuiteDefault;
+  /** A model picked here that the AI Platform no longer has: the suite default is used. */
+  missing?: string | null;
+};
+
+/** The picker's empty choice: "Suite default (qwen3:8b)", or the first model from an older AI Platform. */
+export function defaultChoice(ai: AiModels): string {
+  const s = ai.suite_default;
+  if (s) return `Suite default (${s.name ?? s.model ?? "none installed"})`;
+  return `Automatic (${ai.models[0] ?? "none installed"})`;
+}

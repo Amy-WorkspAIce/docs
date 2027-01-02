@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { getPref, setPref, type Api, type Me, type SystemInfo } from "../api";
+import { defaultChoice, getPref, setPref, type AiModels, type Api, type Me, type SystemInfo } from "../api";
 import { SuiteThemeNote, useSuiteTheme } from "@amy-workspaice/suite/theme";
 import { myName } from "./EditorView";
 import { ConfluenceImport } from "./ConfluenceImport";
@@ -19,7 +19,7 @@ export function SettingsView({ api, me, onSignOut }: { api: Api; me: Me | null; 
   const suite = useSuiteTheme();
 
   const [name, setName] = useState(myName);
-  const [ai, setAi] = useState<{ configured: boolean; models: string[]; error: string | null } | null>(null);
+  const [ai, setAi] = useState<AiModels | null>(null);
   const [model, setModel] = useState("");
 
   useEffect(() => {
@@ -66,14 +66,18 @@ export function SettingsView({ api, me, onSignOut }: { api: Api; me: Me | null; 
                 await api.saveSettings({ ai_model: e.target.value }).catch(() => {});
               }}
             >
-              <option value="">Automatic ({ai.models[0] ?? "none installed"})</option>
+              <option value="">{defaultChoice(ai)}</option>
+              {ai.missing && <option value={ai.missing}>{ai.missing} (removed, using the suite default)</option>}
               {ai.models.map((m) => (
                 <option key={m} value={m}>
                   {m}
                 </option>
               ))}
             </select>
-            <span className="muted small">Smaller models answer faster; larger ones write better.</span>
+            <span className="muted small">
+              The suite default is the writing model chosen once in the AI Platform's Settings, for every app. Pick one here only if Docs
+              should use another.
+            </span>
           </label>
         )}
       </section>

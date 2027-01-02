@@ -885,13 +885,9 @@ def _ai(request: Request) -> AIClient:
 
 
 async def _model(request: Request, ai: AIClient) -> str:
-    chosen = _docs(request).db.setting("ai_model")
-    if chosen:
-        return chosen
-    models = await ai.chat_models()
-    if not models:
-        raise AIError("The AI Platform has no chat models yet. Download one on its Models page.")
-    return models[0].id
+    """The model picked in Settings while it's installed, else the suite's writing model,
+    chosen once in the AI Platform (AMY-269)."""
+    return await ai.model_for("writing", _docs(request).db.setting("ai_model") or None)
 
 
 class SettingsPatch(BaseModel):
@@ -913,14 +909,10 @@ async def put_settings(request: Request, body: SettingsPatch) -> dict:
 
 @router.get("/ai/models")
 async def ai_models(request: Request) -> dict:
-    ai = _ai(request)
-    if not ai.configured:
-        return {"configured": False, "models": [], "error": None}
-    try:
-        models = [m.id for m in await ai.chat_models()]
-    except AIError as exc:
-        return {"configured": True, "models": [], "error": str(exc)}
-    return {"configured": True, "models": models, "error": None}
+    """Installed models for the picker, and ``suite_default``: the suite's writing model,
+    which Docs uses unless one is picked here."""
+    out = await _ai(request).choices("writing", _docs(request).db.setting("ai_model") or None)
+    return {k: out[k] for k in ("configured", "models", "error", "suite_default", "missing")}
 
 
 class Write(BaseModel):
