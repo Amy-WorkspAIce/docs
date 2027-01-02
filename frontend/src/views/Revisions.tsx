@@ -1,3 +1,4 @@
+import { formatDateTime } from "@amy-workspaice/suite/prefs";
 import { enhance } from "@amy-workspaice/suite/code";
 import { useEffect, useState } from "react";
 import { Person } from "@amy-workspaice/suite/people";
@@ -59,7 +60,7 @@ export function Revisions({ api, id, version, onRestored, onClose, onError }: Pr
             </button>
           </div>
           <p className="muted small">
-            {whoDid(open.author)} · {new Date(open.updated_at * 1000).toLocaleString()}
+            {whoDid(open.author)} · {formatDateTime(open.updated_at)}
             {open.note && ` · ${open.note}`}
           </p>
           <h3>{open.title}</h3>

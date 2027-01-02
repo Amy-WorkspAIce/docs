@@ -1,3 +1,4 @@
+import { usePrefs } from "@amy-workspaice/suite/prefs";
 import { NewMenu } from "@amy-workspaice/suite/newmenu";
 import { configurePeople } from "@amy-workspaice/suite/people";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -48,6 +49,7 @@ function pathOf(r: Route): string {
 }
 
 export function App({ signInError = "" }: { signInError?: string }) {
+  usePrefs();
   const [key, setKey] = useState(getApiKey);
   const api = useMemo(() => new Api(key), [key]);
   useEffect(() => configurePeople((names) => api.people(names)), [api]);

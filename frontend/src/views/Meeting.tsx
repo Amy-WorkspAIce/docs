@@ -1,3 +1,4 @@
+import { currentPrefs, formatDate, formatTime } from "@amy-workspaice/suite/prefs";
 import { useEffect, useState } from "react";
 import { Icon } from "@amy-workspaice/suite/icons";
 import { appLink } from "@amy-workspaice/suite/people";
@@ -6,7 +7,8 @@ import type { Route } from "../App";
 import type { Api, Meeting } from "../api";
 
 const DAY = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric" });
-const TIME = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
+const TIME = { format: (d: Date) => formatTime(d) };
+const WHEN = { format: (d: Date) => formatDate(d, currentPrefs(), { weekday: "short", day: "numeric", month: "short", year: "numeric" }) };
 
 /** The meeting's time, short: "Tue, 5 Jan 2027, 14:00–14:30". */
 export function meetingWhen(m: Pick<Meeting, "start" | "end" | "all_day">): string {
@@ -15,7 +17,7 @@ export function meetingWhen(m: Pick<Meeting, "start" | "end" | "all_day">): stri
   if (m.all_day) return `${DAY.format(start)}, all day`;
   const end = m.end ? new Date(m.end) : null;
   const sameDay = end && end.toDateString() === start.toDateString();
-  return `${DAY.format(start)}, ${TIME.format(start)}${end ? (sameDay ? `–${TIME.format(end)}` : ` to ${DAY.format(end)}, ${TIME.format(end)}`) : ""}`;
+  return `${WHEN.format(start)}, ${TIME.format(start)}${end ? (sameDay ? `–${TIME.format(end)}` : ` to ${WHEN.format(end)}, ${TIME.format(end)}`) : ""}`;
 }
 
 /** Above a meeting's notes: which Calendar event they're for, and the way back to it. */

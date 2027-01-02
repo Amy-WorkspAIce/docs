@@ -89,7 +89,9 @@ def create_app(settings: Settings | None = None, http: httpx.AsyncClient | None 
     exporter = export.exporter(app.state.docs, app.state.images, settings.data_dir / "images")
     app.include_router(backup_router(settings.data_dir, "docs", __version__, exporter=exporter))
     app.include_router(routes.public)
-    app.include_router(account_events(app.state.identity))
+    app.include_router(
+        account_events(app.state.identity, databases=[settings.data_dir / "docs.db"])
+    )
     app.include_router(app.state.inbox.notices.router(require_api_key, app.state.inbox.whoami))
     directory = DirectoryPeople(settings.directory_url, settings.directory_key)
     app.include_router(directory.router(require_api_key, identity=app.state.identity))

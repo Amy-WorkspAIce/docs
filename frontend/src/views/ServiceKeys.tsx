@@ -1,3 +1,4 @@
+import { formatDateTime } from "@amy-workspaice/suite/prefs";
 import { useCallback, useEffect, useState } from "react";
 import type { Api, Space, ServiceKey } from "../api";
 import { Icon } from "@amy-workspaice/suite/icons";
@@ -145,7 +146,7 @@ export function ServiceKeys({ api }: { api: Api }) {
                 <div className="muted small">
                   {k.spaces.length ? k.spaces.map((p) => `${p.key} (${p.role})`).join(", ") : "No spaces"} ·{" "}
                   {k.from_hub ? "service account in the hub" : `made by ${k.created_by}`} ·{" "}
-                  {k.last_used_at ? `last used ${new Date(k.last_used_at * 1000).toLocaleString()}` : "never used"}
+                  {k.last_used_at ? `last used ${formatDateTime(k.last_used_at)}` : "never used"}
                 </div>
               </div>
               <span className="row-actions">

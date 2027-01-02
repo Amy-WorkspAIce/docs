@@ -1,3 +1,4 @@
+import { formatDate } from "@amy-workspaice/suite/prefs";
 import type { LinkedFromAnswer, ShareableItem } from "@amy-workspaice/suite/links";
 import { personName, type PersonInfo } from "@amy-workspaice/suite/people";
 
@@ -364,7 +365,7 @@ export function ago(ts: number): string {
   if (s < 3600) return `${Math.floor(s / 60)} min ago`;
   if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
   if (s < 7 * 86400) return `${Math.floor(s / 86400)} days ago`;
-  return new Date(ts * 1000).toLocaleDateString();
+  return formatDate(ts);
 }
 
 export type ConfluenceSite = { site: string; email: string; token: string };
