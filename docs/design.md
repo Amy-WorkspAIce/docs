@@ -76,8 +76,8 @@ that block.
 ## Writing help
 
 The editor sends the selection (as HTML; the server turns it into Markdown) and an action to
-`/api/ai/write`; the server asks the AI Platform (`app/ai.py`, Tavern's client: no thinking,
-`<think>` stripped) with a fixed prompt per action and streams the text back as server-sent
+`/api/ai/write`; the server asks the AI Platform (`amy_common.ai`, the suite's shared client: no
+thinking, `<think>` stripped; the suite's writing model unless one is picked in Settings) with a fixed prompt per action and streams the text back as server-sent
 events, dropping code fences a model wraps around its answer. "Continue writing" sends the
 document up to the cursor. The result is shown as it arrives and only goes into the document
 when the user picks Replace or Insert; the Markdown is converted to editor HTML by the server.
