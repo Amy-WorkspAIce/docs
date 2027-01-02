@@ -19,7 +19,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from app import __version__, export, routes, tools
+from app import __version__, export, routes, search_api, tools
 from app.access import Access
 from app.attachments import Attachments
 from app.collab import Collab
@@ -87,6 +87,8 @@ def create_app(settings: Settings | None = None, http: httpx.AsyncClient | None 
     app.include_router(directory.router(require_api_key, identity=app.state.identity))
     app.include_router(routes.router)
     app.include_router(files_router(DocsFiles(app.state.docs), require_api_key))
+    app.include_router(search_api.search(app.state.docs, require_api_key))
+    app.include_router(search_api.create(app.state.docs, require_api_key))
     app.include_router(routes.mcp)
     _mount_frontend(app, settings)
     return app

@@ -12,6 +12,8 @@
   "identity_env": "AMY_HUB_SECRET",
   "mcp": "/mcp",
   "files": "/api/files",
+  "search": "/api/search",
+  "create": {"path": "/api/create", "kinds": [{"kind": "page", "label": "Page", "icon": "doc"}]},
   "service_accounts": "/api/service-keys/hub",
   "requires": {
     "ai": {

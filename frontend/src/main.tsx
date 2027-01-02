@@ -6,6 +6,7 @@ import { takeIdentityFromUrl, takeKeyFromUrl } from "./api";
 import "./brand/fonts/fonts.css";
 import "./brand/tokens.css";
 import "./styles.css";
+import "@amy-workspaice/suite/wouldappear.css";
 
 takeKeyFromUrl();
 

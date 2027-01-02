@@ -57,3 +57,31 @@ def test_files_api_as_the_person(hub):  # noqa: F811
     old = sign_token(SECRET, {"kind": "access", "aud": "docs", "name": "alex", "role": "admin",
                               "iat": now - 900, "exp": now - 600})  # fmt: skip
     assert hub.get("/api/files", headers={"Authorization": f"Bearer {old}"}).status_code == 401
+
+
+def test_search_finds_words_inside_pages_as_the_person(hub):  # noqa: F811
+    alex = signin(hub, "alex", "admin")
+    sam = signin(hub, "sam")
+    made = hub.post("/api/documents", headers=alex,
+                    json={"title": "Roadmap", "markdown": "Intro.\n\nThe zeppelin launch is in May."}
+                    ).json()  # fmt: skip
+    hub.post("/api/documents", headers=sam, json={"title": "Sam", "markdown": "zeppelin too"})
+    got = hub.get("/api/search?q=zeppelin", headers=access("alex", "admin")).json()
+    assert got["app"] == "Docs"
+    assert [i["title"] for i in got["items"]] == ["Roadmap"]
+    hit = got["items"][0]
+    assert hit["kind"] == "page" and "zeppelin launch" in hit["snippet"]
+    assert hit["open"] == f"/d/{made['id']}"
+    sams = hub.get("/api/search?q=zeppelin", headers=access("sam")).json()["items"]
+    assert [i["title"] for i in sams] == ["Sam"]
+
+
+def test_new_menu_makes_a_page(hub):  # noqa: F811
+    signin(hub, "alex", "admin")
+    h = access("alex", "admin")
+    r = hub.post("/api/create/page", headers=h, json={"title": "Kickoff", "text": "Agenda"})
+    assert r.status_code == 201, r.text
+    made = r.json()
+    assert made["title"] == "Kickoff" and made["open"] == f"/d/{made['id']}"
+    doc = hub.get(f"/api/documents/{made['id']}", headers=h).json()
+    assert "Agenda" in doc["html"]

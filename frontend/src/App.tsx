@@ -1,3 +1,4 @@
+import { NewMenu } from "@amy-workspaice/suite/newmenu";
 import { configurePeople } from "@amy-workspaice/suite/people";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Api, AuthError, getApiKey, setApiKey, type Me, type Space } from "./api";
@@ -134,6 +135,12 @@ export function App({ signInError = "" }: { signInError?: string }) {
           {version && <span className="version">v{version}</span>}
         </div>
         <p className="readout product">Docs</p>
+        {canCreate && (
+          <NewMenu
+            app="docs"
+            own={[{ label: "Page", icon: "doc", onClick: () => void api.create().then((d) => go({ view: "doc", id: d.id }), onError) }]}
+          />
+        )}
         <nav>
           {nav({ view: "documents" }, "search", "All pages")}
           {me && !me.service && nav({ view: "shared" }, "users", "Shared with me")}
