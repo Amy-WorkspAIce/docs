@@ -26,7 +26,12 @@ export function MeetingBanner({ meeting }: { meeting: Meeting }) {
     <div className="meeting-banner" role="note">
       <Icon name="calendar" />
       <span>
-        Notes for <strong>{meeting.title || "a meeting"}</strong> · {meetingWhen(meeting)}
+        Notes for <strong>{meeting.title || "a meeting"}</strong> · {meeting.status === "cancelled" ? <s>{meetingWhen(meeting)}</s> : meetingWhen(meeting)}
+        {meeting.status === "cancelled" && <strong className="meeting-status"> · Cancelled</strong>}
+        {meeting.status === "moved" && meeting.was && (
+          <span className="meeting-status"> · Moved from {meetingWhen({ start: meeting.was, end: "", all_day: meeting.all_day })}</span>
+        )}
+        {meeting.guests && meeting.guests.length > 0 && <span className="muted"> · With {meeting.guests.join(", ")}</span>}
       </span>
       {back && (
         <a className="meeting-back" href={back}>

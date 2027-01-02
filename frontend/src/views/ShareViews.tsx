@@ -1,3 +1,4 @@
+import { AlsoShareLinked } from "@amy-workspaice/suite/links";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { PersonPicker, suggestFrom } from "@amy-workspaice/suite/picker";
 import type { Route } from "../App";
@@ -42,7 +43,14 @@ function ShareDialog({ api, kind, target, onClose, onError }: {
   const [who, setWho] = useState("");
   const [role, setRole] = useState<Role>("viewer");
   const [busy, setBusy] = useState(false);
+  const [added, setAdded] = useState<{ person: string; role: Role } | null>(null);
   const search = useMemo(() => suggestFrom((path) => api.raw(path)), [api]);
+  const linkIds = useMemo(() => [kind === "space" ? `space:${target}` : target], [kind, target]);
+  const checkLinked = useCallback((person: string) => api.shareCheck(linkIds, person), [api, linkIds]);
+  const shareLinked = useCallback(
+    (person: string, r: string, items: { app: string; id: string }[]) => api.shareLinked(linkIds, person, r, items),
+    [api, linkIds],
+  );
 
   const load = useCallback(async () => {
     try {
@@ -68,6 +76,7 @@ function ShareDialog({ api, kind, target, onClose, onError }: {
     try {
       const out = r ? await api.share(kind, target, username, r) : await api.unshare(kind, target, username);
       setInfo((i) => (i ? { ...i, shares: out.shares } : i));
+      if (r && username !== "*") setAdded({ person: username, role: r });
     } catch (e) {
       onError(e);
     } finally {
@@ -150,6 +159,7 @@ function ShareDialog({ api, kind, target, onClose, onError }: {
                     Add
                   </button>
                 </form>
+                {added && <AlsoShareLinked key={added.person} person={added.person} role={added.role} check={checkLinked} share={shareLinked} />}
                 <p className="muted small">
                   Viewers read and comment; editors also write, add, move and delete pages. Only you can share it.
                 </p>

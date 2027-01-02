@@ -5,6 +5,7 @@ import { followSuiteTheme } from "@amy-workspaice/suite/theme";
 import { takeIdentityFromUrl, takeKeyFromUrl } from "./api";
 import "./brand/fonts/fonts.css";
 import "./brand/tokens.css";
+import "@amy-workspaice/suite/links.css";
 import "./styles.css";
 import "@amy-workspaice/suite/wouldappear.css";
 

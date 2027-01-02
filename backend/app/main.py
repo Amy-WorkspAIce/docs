@@ -11,6 +11,7 @@ from amy_common.directory import DirectoryPeople
 from amy_common.files import files_router
 from amy_common.identity import Identity
 from amy_common.images import Images
+from amy_common.links import LinkClient, links_router
 from amy_common.mcp import McpServer
 from amy_common.notify import Courier
 from amy_common.people import account_events
@@ -28,6 +29,7 @@ from app.confluence_import import Importer
 from app.db import Database
 from app.file_api import DocsFiles
 from app.inbox import DocsInbox
+from app.links import DocLinks
 from app.scopes import SCOPES
 from app.security import load_or_create_api_key, require_api_key
 from app.service import Documents, Events
@@ -42,8 +44,10 @@ def create_app(settings: Settings | None = None, http: httpx.AsyncClient | None 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         sweeper = asyncio.create_task(_empty_trash_daily(app))
+        linking = asyncio.create_task(app.state.links.run())
         yield
         app.state.collab.flush()
+        linking.cancel()
         sweeper.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await sweeper
@@ -64,10 +68,14 @@ def create_app(settings: Settings | None = None, http: httpx.AsyncClient | None 
     app.state.attachments = Attachments(settings.data_dir / "attachments", db.connect)
     app.state.confluence = Importer(app.state.docs, app.state.images, app.state.attachments,
                                     app.state.identity, settings.data_dir / "imports")  # fmt: skip
+    app.state.links = DocLinks(app.state.docs, LinkClient.from_env(app.state.identity),
+                               (settings.calendar_url, settings.calendar_key),
+                               lambda: app.state.http)  # fmt: skip
     app.state.collab = Collab(app.state.docs, app.state.api_key, app.state.identity)
     app.state.inbox = DocsInbox(settings.data_dir, app.state.identity, app.state.access,
                                 Courier.from_env(app.state.identity))  # fmt: skip
     app.state.docs.inbox = app.state.inbox
+    app.state.links.inbox = app.state.inbox
     app.state.docs.text_watchers.append(app.state.inbox.watch)
     app.state.mcp = McpServer(
         "Docs",
@@ -89,6 +97,9 @@ def create_app(settings: Settings | None = None, http: httpx.AsyncClient | None 
     app.include_router(files_router(DocsFiles(app.state.docs), require_api_key))
     app.include_router(search_api.search(app.state.docs, require_api_key))
     app.include_router(search_api.create(app.state.docs, require_api_key))
+    app.include_router(links_router(app.state.links.client, app.state.identity,
+                                    app.state.links.hooks(), require_api_key,
+                                    lambda request: app.state.access.me()))  # fmt: skip
     app.include_router(routes.mcp)
     _mount_frontend(app, settings)
     return app

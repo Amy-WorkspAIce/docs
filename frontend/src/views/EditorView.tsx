@@ -21,6 +21,7 @@ import { CommentMark, ResizableImage, SuggestBlocks, SuggestDelete, SuggestInser
 import { Icon } from "@amy-workspaice/suite/icons";
 import { AiPanel, CommentsPanel, SuggestionsPanel, type AiJob, type Draft } from "./Panels";
 import { MeetingBanner } from "./Meeting";
+import { LinkedFrom } from "@amy-workspaice/suite/links";
 import { Revisions } from "./Revisions";
 import { MoveDialog, ShareButton } from "./ShareViews";
 import { ExportMenu, Toolbar, imagesIn } from "./Toolbar";
@@ -789,6 +790,7 @@ function DocEditor({ api, id, onError, go, onSpace, session, onReconnect }: Prop
         </span>
       </header>
       {doc.meeting && <MeetingBanner meeting={doc.meeting} />}
+      <DocLinkedFrom api={api} id={id} version={doc.version} />
       {conflict && (
         <div className="banner-row warn-row">
           <span>{whoDid(conflict.updated_by)} changed this document while you were editing.</span>
@@ -914,4 +916,14 @@ function Counts({ editor }: { editor: Editor }) {
     selector: ({ editor: e }) => ({ words: e.storage.characterCount.words() as number }),
   });
   return <p className="doc-counts muted small">{counts.words} words</p>;
+}
+
+/** Tasks, events and other pages that link to this one (AMY-264). */
+function DocLinkedFrom({ api, id, version }: { api: Api; id: string; version: unknown }) {
+  const load = useCallback(() => api.linkedFrom(id), [api, id]);
+  return (
+    <div className="doc-linked-from">
+      <LinkedFrom load={load} refresh={version} />
+    </div>
+  );
 }

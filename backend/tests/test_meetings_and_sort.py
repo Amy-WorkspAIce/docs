@@ -28,6 +28,9 @@ def test_meeting_notes_are_made_once_and_link_back_to_the_event(client):
         "end": "2027-01-05T14:30:00",
         "all_day": False,
         "tz": "Europe/London",
+        "guests": ["ana", "kim"],
+        "status": "",
+        "was": "",
     }
     md = doc["markdown"]
     assert "Tuesday 5 January 2027, 14:00–14:30 (Europe/London)" in md

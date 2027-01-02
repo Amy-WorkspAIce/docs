@@ -10,6 +10,7 @@ while the same person keeps typing, and start a new one after a pause, so histor
 readable without losing anything worth going back to.
 """
 
+import json
 import sqlite3
 import time
 import uuid
@@ -93,6 +94,10 @@ MIGRATIONS = [
     ("documents", "parent_id", "TEXT"),
     ("documents", "position", "REAL NOT NULL DEFAULT 0"),
     ("documents", "created_by", "TEXT NOT NULL DEFAULT 'you'"),
+    ("meetings", "guests", "TEXT NOT NULL DEFAULT '[]'"),
+    ("meetings", "status", "TEXT NOT NULL DEFAULT ''"),
+    ("meetings", "was", "TEXT NOT NULL DEFAULT ''"),
+    ("meetings", "checked_at", "REAL NOT NULL DEFAULT 0"),
 ]
 TREE_COLUMNS = "space_id, parent_id, position, created_by"
 
@@ -162,21 +167,52 @@ class Database:
         with self.connect() as db:
             db.execute(
                 "INSERT OR REPLACE INTO meetings (document_id, event, occurrence, title, start, "
-                "end, all_day, tz, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "end, all_day, tz, created_at, guests, checked_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (doc_id, m["event"], m.get("occurrence") or "", m.get("title") or "",
                  m["start"], m.get("end") or "", int(bool(m.get("all_day"))), m.get("tz") or "",
-                 time.time()),
+                 time.time(), json.dumps(m.get("guests") or []), time.time()),
             )  # fmt: skip
 
     def meeting(self, doc_id: str) -> dict | None:
         """The Calendar event a page holds the notes of, if any."""
         with self.connect() as db:
             row = db.execute(
-                "SELECT event, occurrence, title, start, end, all_day, tz FROM meetings "
-                "WHERE document_id = ?",
+                "SELECT event, occurrence, title, start, end, all_day, tz, guests, status, was, "
+                "checked_at FROM meetings WHERE document_id = ?",
                 (doc_id,),
             ).fetchone()
-        return {**dict(row), "all_day": bool(row["all_day"])} if row else None
+        if row is None:
+            return None
+        out = {**dict(row), "all_day": bool(row["all_day"])}
+        try:
+            out["guests"] = json.loads(row["guests"] or "[]")
+        except ValueError:
+            out["guests"] = []
+        return out
+
+    def meeting_docs(self, event: str) -> list[str]:
+        """Every notes page of an event, any occurrence."""
+        with self.connect() as db:
+            rows = db.execute(
+                "SELECT document_id FROM meetings WHERE event = ?", (event,)
+            ).fetchall()
+        return [r["document_id"] for r in rows]
+
+    def follow_meeting(self, doc_id: str, fields: dict) -> None:
+        """The event changed in Calendar (AMY-266): its title, time, guests, or it was
+        cancelled. ``was`` keeps the time before a move, shown on the page."""
+        allowed = ("title", "start", "end", "all_day", "tz", "guests", "status", "was")
+        sets = {k: v for k, v in fields.items() if k in allowed}
+        if "guests" in sets:
+            sets["guests"] = json.dumps(sets["guests"])
+        if "all_day" in sets:
+            sets["all_day"] = int(bool(sets["all_day"]))
+        sets["checked_at"] = time.time()
+        cols = ", ".join(f"{k} = ?" for k in sets)
+        with self.connect() as db:
+            db.execute(f"UPDATE meetings SET {cols} WHERE document_id = ?",  # noqa: S608
+                       (*sets.values(), doc_id))  # fmt: skip
 
     def live_room(self, doc_id: str) -> tuple[str, bytes] | None:
         """A co-editing room kept from before a restart: (epoch, Yjs state)."""

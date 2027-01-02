@@ -19,6 +19,8 @@ class Settings(BaseSettings):
     ai_key: str | None = None
     directory_url: str | None = None
     directory_key: str | None = None
+    calendar_url: str | None = None
+    calendar_key: str | None = None
 
     trash_days: int = 30
 

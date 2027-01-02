@@ -3,6 +3,7 @@
 import asyncio
 import json
 import re
+import time
 from typing import Literal
 
 from amy_common.ai import AIClient, AIError
@@ -474,7 +475,12 @@ async def get_document(
     actor = _actor(request)
     if not actor.service and not actor.bot:
         request.app.state.inbox.opened(doc_id, actor.username)
-    out = _full({**doc, **docs.place_of(doc), "meeting": docs.db.meeting(doc_id)})
+    meeting = docs.db.meeting(doc_id)
+    if meeting and meeting.get("checked_at", 0) < time.time() - 60:
+        meeting = await request.app.state.links.follow(doc_id) or meeting
+    if meeting:
+        meeting = {k: v for k, v in meeting.items() if k != "checked_at"}
+    out = _full({**doc, **docs.place_of(doc), "meeting": meeting})
     if format == "markdown":
         out["markdown"] = convert.to_markdown(suggest.accepted(doc["html"]))
     return out
@@ -747,6 +753,8 @@ async def meeting_notes(request: Request, body: Meeting) -> dict:
     """Open a Calendar meeting's notes page, making it the first time (AMY-220): Calendar's
     "Meeting notes" button lands here. Returns the page's ``id`` and whether it's ``created``."""
     doc, created = _run(_docs(request).meeting_notes, body.model_dump())
+    if created:
+        request.app.state.links.share_with_guests(doc, body.guests)
     return {"id": doc["id"], "title": doc["title"], "created": created}
 
 

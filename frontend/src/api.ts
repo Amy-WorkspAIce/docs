@@ -1,3 +1,4 @@
+import type { LinkedFromAnswer, ShareableItem } from "@amy-workspaice/suite/links";
 import { personName, type PersonInfo } from "@amy-workspaice/suite/people";
 
 const PREFIX = "amy.docs.";
@@ -113,6 +114,11 @@ export class Api {
   createSpace = (body: { key: string; name: string; description?: string }) => this.send<Space>("POST", "/api/spaces", body);
   updateSpace = (key: string, patch: { name?: string; description?: string; home_id?: string | null; archived?: boolean }) =>
     this.send<Space>("PATCH", `/api/spaces/${encodeURIComponent(key)}`, patch);
+  linkedFrom = (id: string) => this.request<LinkedFromAnswer>(`/api/links/from/${encodeURIComponent(id)}`);
+  shareCheck = (ids: string[], person: string) =>
+    this.request<{ items: ShareableItem[] }>("/api/links/share-check", { method: "POST", body: JSON.stringify({ ids, person }) });
+  shareLinked = (ids: string[], person: string, role: string, items: { app: string; id: string }[]) =>
+    this.request<{ shared: number; failed: string[] }>("/api/links/share-linked", { method: "POST", body: JSON.stringify({ ids, person, role, items }) });
   shares = (kind: ShareKind, ref: string) => this.request<ShareInfo>(`/api/shares/${kind}/${encodeURIComponent(ref)}`);
   share = (kind: ShareKind, ref: string, username: string, role: "viewer" | "editor") =>
     this.send<{ shares: Share[] }>("PUT", `/api/shares/${kind}/${encodeURIComponent(ref)}`, { username, role });
@@ -241,7 +247,18 @@ export type Doc = Omit<DocSummary, "preview"> & {
 };
 
 /** The Calendar event a page holds the notes of (AMY-220). */
-export type Meeting = { event: string; occurrence: string; title: string; start: string; end: string; all_day: boolean; tz: string };
+export type Meeting = {
+  event: string;
+  occurrence: string;
+  title: string;
+  start: string;
+  end: string;
+  all_day: boolean;
+  tz: string;
+  guests?: string[];
+  status?: "" | "moved" | "cancelled";
+  was?: string;
+};
 
 export type Me = { username: string; role: string; service: boolean; owner: string | null; accounts: boolean; personal_space: string | null };
 
